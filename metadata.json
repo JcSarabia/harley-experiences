@@ -1,0 +1,6 @@
+{
+  "name": "Harley Experiences",
+  "description": "Alquiler de motocicletas custom, rutas de fin de semana con hoteles recomendados en Alicante, Valencia y Murcia, equipamiento para dos y alquiler para eventos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

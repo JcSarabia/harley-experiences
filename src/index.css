@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-logo: "Orbitron", "Plus Jakarta Sans", sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: #FDF7E5;
+    color: #141413;
+  }
+
+  h1, h2, .font-display {
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hotel-name-link {
+  position: relative;
+  display: inline-block;
+  cursor: pointer;
+  transition: color 220ms ease, transform 220ms ease;
+}
+
+.hotel-name-link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 100%;
+  height: 2px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hotel-name-link:hover,
+.hotel-name-link:focus-visible {
+  transform: translateY(-1px);
+}
+
+.hotel-name-link:hover::after,
+.hotel-name-link:focus-visible::after {
+  transform: scaleX(1);
+}
+
+@keyframes guidedSelectPulse {
+  0%, 100% {
+    border-color: rgba(168, 84, 29, 0.95);
+    box-shadow: 0 0 0 0 rgba(168, 84, 29, 0.32), 0 10px 28px -8px rgba(168, 84, 29, 0.18);
+  }
+  50% {
+    border-color: rgba(168, 84, 29, 0.25);
+    box-shadow: 0 0 0 5px rgba(168, 84, 29, 0.08), 0 6px 18px -8px rgba(20, 20, 19, 0.08);
+  }
+}
+
+.guided-select-prompt {
+  animation: guidedSelectPulse 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

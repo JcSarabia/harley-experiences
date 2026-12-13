@@ -1,0 +1,773 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Lock,
+  LogOut,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { formatEurAmount } from '../data/catalog';
+import { BookingManagementStatus, StoredReservationRecord } from '../types';
+
+interface BookingsAdminModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+type CompletionTab = 'todas' | 'completadas' | 'no-completadas';
+
+const STATUS_LABELS: Record<BookingManagementStatus, string> = {
+  'pendiente-verificacion': 'Pendiente de verificar',
+  'pago-verificado': 'Pago verificado',
+  'documentacion-verificada': 'Doc. verificada',
+  completada: 'Completada',
+  cancelada: 'Cancelada',
+};
+
+const STATUS_STYLES: Record<BookingManagementStatus, string> = {
+  'pendiente-verificacion': 'bg-[#FDF7E5] text-[#A8541D] border-[#A8541D]/30',
+  'pago-verificado': 'bg-[#EFF6FF] text-[#1D4ED8] border-[#1D4ED8]/30',
+  'documentacion-verificada': 'bg-[#F0FDF4] text-[#15803D] border-[#15803D]/30',
+  completada: 'bg-[#141413] text-[#FAF9F6] border-[#141413]',
+  cancelada: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
+};
+
+const KIND_LABELS: Record<StoredReservationRecord['kind'], string> = {
+  rental: 'Alquiler / Escapada',
+  event: 'Evento / Sesión',
+  luggage: 'Envío de Maleta',
+  owner: 'Solicitud privada',
+};
+
+const KIND_STYLES: Record<StoredReservationRecord['kind'], string> = {
+  rental: 'bg-[#141413]/8 text-[#141413]',
+  event: 'bg-[#A8541D]/12 text-[#A8541D]',
+  luggage: 'bg-[#0F766E]/12 text-[#0F766E]',
+  owner: 'bg-[#6D28D9]/10 text-[#5B21B6]',
+};
+
+export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
+  isOpen,
+  onClose,
+}) => {
+  const [initialized, setInitialized] = useState<boolean>(true);
+  const [envManaged, setEnvManaged] = useState<boolean>(false);
+  const [statusLoading, setStatusLoading] = useState<boolean>(false);
+  const [authToken, setAuthToken] = useState<string>('');
+  const [pinInput, setPinInput] = useState<string>('');
+  const [authError, setAuthError] = useState<string>('');
+  const [bookings, setBookings] = useState<StoredReservationRecord[]>([]);
+  const [loadingBookings, setLoadingBookings] = useState<boolean>(false);
+  const [completionTab, setCompletionTab] = useState<CompletionTab>('todas');
+  const [filterStatus, setFilterStatus] = useState<string>('todas');
+  const [filterKind, setFilterKind] = useState<string>('todos');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  const fetchAdminStatus = useCallback(async () => {
+    setStatusLoading(true);
+    try {
+      const res = await fetch('/api/admin/status');
+      if (res.ok) {
+        const data = (await res.json()) as {
+          initialized: boolean;
+          envManaged: boolean;
+        };
+        setInitialized(Boolean(data.initialized));
+        setEnvManaged(Boolean(data.envManaged));
+      }
+    } catch {
+      // Ignore network hiccup
+    } finally {
+      setStatusLoading(false);
+    }
+  }, []);
+
+  const fetchBookings = useCallback(async (token: string) => {
+    if (!token) return;
+    setLoadingBookings(true);
+    setAuthError('');
+    try {
+      const res = await fetch('/api/bookings', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        setAuthToken('');
+        setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+        return;
+      }
+      if (!res.ok) {
+        setAuthError('No se pudo cargar el registro de reservas.');
+        return;
+      }
+      const data = (await res.json()) as { bookings: StoredReservationRecord[] };
+      setBookings(Array.isArray(data.bookings) ? data.bookings : []);
+    } catch {
+      setAuthError('Error de conexión con el servidor de reservas.');
+    } finally {
+      setLoadingBookings(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchAdminStatus();
+    if (authToken) {
+      fetchBookings(authToken);
+    }
+  }, [isOpen, authToken, fetchAdminStatus, fetchBookings]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  const stats = useMemo(() => {
+    const completedList = bookings.filter((b) => b.completionStage !== 'no-completada');
+    const incompleteList = bookings.filter((b) => b.completionStage === 'no-completada');
+    const pendingVerify = completedList.filter(
+      (b) => b.managementStatus === 'pendiente-verificacion'
+    ).length;
+    const completedRevenue = completedList
+      .filter((b) => b.kind !== 'owner' && b.managementStatus !== 'cancelada')
+      .reduce((sum, b) => sum + (Number(b.totalEur) || 0), 0);
+
+    return {
+      total: bookings.length,
+      completedCount: completedList.length,
+      incompleteCount: incompleteList.length,
+      pendingVerify,
+      completedRevenue,
+    };
+  }, [bookings]);
+
+  const visibleBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bookings.filter((b) => {
+      const isIncomplete = b.completionStage === 'no-completada';
+      if (completionTab === 'completadas' && isIncomplete) return false;
+      if (completionTab === 'no-completadas' && !isIncomplete) return false;
+      if (filterStatus !== 'todas' && b.managementStatus !== filterStatus) return false;
+      if (filterKind !== 'todos' && b.kind !== filterKind) return false;
+      if (!q) return true;
+      return (
+        b.id.toLowerCase().includes(q) ||
+        b.customerName.toLowerCase().includes(q) ||
+        b.customerEmail.toLowerCase().includes(q) ||
+        b.customerPhone.toLowerCase().includes(q) ||
+        b.title.toLowerCase().includes(q)
+      );
+    });
+  }, [bookings, completionTab, filterStatus, filterKind, searchQuery]);
+
+  if (!isOpen) return null;
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    if (!/^\d{6}$/.test(pinInput)) {
+      setAuthError('Introduce un código numérico de exactamente 6 dígitos.');
+      return;
+    }
+    const endpoint = initialized ? '/api/admin/login' : '/api/admin/claim';
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pinInput }),
+      });
+      const data = (await res.json()) as { token?: string; error?: string };
+      if (!res.ok || !data.token) {
+        setAuthError(data.error || 'No se pudo verificar el código.');
+        return;
+      }
+      setAuthToken(data.token);
+      setPinInput('');
+      setInitialized(true);
+      await fetchBookings(data.token);
+    } catch {
+      setAuthError('Error al conectar con el servidor.');
+    }
+  };
+
+  const handleUpdateStatus = async (
+    id: string,
+    nextStatus: BookingManagementStatus
+  ) => {
+    try {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ managementStatus: nextStatus }),
+      });
+      if (res.ok) {
+        setBookings((prev) =>
+          prev.map((item) =>
+            item.id === id ? { ...item, managementStatus: nextStatus } : item
+          )
+        );
+      }
+    } catch {
+      // Keep UI state intact
+    }
+  };
+
+  const handleDeleteBooking = async (id: string) => {
+    try {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        setBookings((prev) => prev.filter((item) => item.id !== id));
+      }
+    } catch {
+      // Ignore error
+    }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const res = await fetch('/api/bookings/export', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'reservas-harley-experiences.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore download failure
+    }
+  };
+
+  const handleLogout = async () => {
+    if (authToken) {
+      try {
+        await fetch('/api/admin/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+      } catch {
+        // Ignore
+      }
+    }
+    setAuthToken('');
+    setBookings([]);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-[#141413]/55 backdrop-blur-md p-3 sm:p-6 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="admin-bookings-title"
+    >
+      <div className="relative w-full max-w-5xl bg-[#FAF9F6] border border-black/12 rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+        <div className="flex items-center justify-between gap-4 px-6 py-4 bg-white border-b border-black/8 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-full bg-[#FDF7E5] border border-[#A8541D]/25 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4 text-[#A8541D]" />
+            </div>
+            <div>
+              <p className="text-[11px] text-[#A8541D] font-medium">
+                Área Privada de Dirección · Control de Reservas
+              </p>
+              <h2
+                id="admin-bookings-title"
+                className="text-lg sm:text-xl font-serif font-semibold text-[#141413]"
+              >
+                Panel Privado de Reservas y Seguimiento
+              </h2>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar panel de gestión"
+            className="h-9 w-9 rounded-full bg-[#F1EEE7] hover:bg-[#E5E0D5] flex items-center justify-center text-[#141413] transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto flex-1 space-y-5">
+          {!authToken ? (
+            <form
+              onSubmit={handleAuthSubmit}
+              className="max-w-sm mx-auto rounded-2xl bg-white border border-black/10 p-6 space-y-4 shadow-sm text-center"
+            >
+              <div className="h-12 w-12 rounded-full bg-[#141413] text-[#FAF9F6] flex items-center justify-center mx-auto">
+                <Lock className="w-5 h-5" />
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold text-[#141413]">
+                  {statusLoading
+                    ? 'Comprobando acceso...'
+                    : initialized
+                      ? 'Introduce el código de 6 dígitos'
+                      : 'Activar código de 6 dígitos'}
+                </h3>
+                <p className="text-xs text-[#615D57] leading-relaxed">
+                  {initialized
+                    ? envManaged
+                      ? 'Introduce el código privado de 6 dígitos para consultar todas las reservas completadas y sin finalizar.'
+                      : 'Introduce tu código privado de 6 dígitos para ver las reservas completadas y no completadas.'
+                    : 'Primer acceso: introduce tu código numérico de 6 dígitos para activarlo como clave privada y abrir el panel.'}
+                </p>
+              </div>
+
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={6}
+                value={pinInput}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+                  setPinInput(digitsOnly);
+                }}
+                placeholder="••••••"
+                aria-label="Código de acceso de 6 dígitos"
+                className="w-full h-12 px-4 rounded-xl bg-[#FAF9F6] border border-black/15 text-center font-mono text-xl tracking-[0.45em] text-[#141413] placeholder:tracking-[0.35em] focus:border-[#A8541D] focus:bg-white focus:outline-none"
+              />
+
+              {authError && (
+                <p
+                  role="alert"
+                  className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2 text-left"
+                >
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={pinInput.length !== 6}
+                className="w-full min-h-[44px] px-4 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF9F6] text-xs font-semibold transition-colors"
+              >
+                {initialized ? 'Desbloquear panel' : 'Activar código y entrar'}
+              </button>
+            </form>
+          ) : (
+            <>
+              {/* Quick KPI Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-xl bg-[#F0FDF4] border border-[#15803D]/25 p-3.5">
+                  <p className="text-[11px] text-[#15803D] font-medium">Reservas completadas</p>
+                  <p className="text-xl font-mono font-semibold text-[#15803D] mt-0.5">
+                    {stats.completedCount}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#FDF7E5] border border-[#A8541D]/25 p-3.5">
+                  <p className="text-[11px] text-[#A8541D] font-medium">
+                    No completadas (leads)
+                  </p>
+                  <p className="text-xl font-mono font-semibold text-[#A8541D] mt-0.5">
+                    {stats.incompleteCount}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white border border-black/10 p-3.5">
+                  <p className="text-[11px] text-[#615D57]">Pendientes de verificar</p>
+                  <p className="text-xl font-mono font-semibold text-[#141413] mt-0.5">
+                    {stats.pendingVerify}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white border border-black/10 p-3.5">
+                  <p className="text-[11px] text-[#615D57]">Importe completado</p>
+                  <p className="text-xl font-mono font-semibold text-[#141413] mt-0.5">
+                    {formatEurAmount(stats.completedRevenue)} €
+                  </p>
+                </div>
+              </div>
+
+              {/* Completion Tabs: Completadas vs No completadas */}
+              <div
+                className="flex flex-wrap items-center gap-2 border-b border-black/8 pb-3"
+                role="tablist"
+                aria-label="Filtrar por estado de finalización"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={completionTab === 'todas'}
+                  onClick={() => setCompletionTab('todas')}
+                  className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    completionTab === 'todas'
+                      ? 'bg-[#141413] text-[#FAF9F6]'
+                      : 'bg-white text-[#615D57] border border-black/12 hover:text-[#141413]'
+                  }`}
+                >
+                  Todas ({stats.total})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={completionTab === 'completadas'}
+                  onClick={() => setCompletionTab('completadas')}
+                  className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    completionTab === 'completadas'
+                      ? 'bg-[#15803D] text-white'
+                      : 'bg-white text-[#15803D] border border-[#15803D]/25 hover:bg-[#F0FDF4]'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Completadas ({stats.completedCount})</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={completionTab === 'no-completadas'}
+                  onClick={() => setCompletionTab('no-completadas')}
+                  className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    completionTab === 'no-completadas'
+                      ? 'bg-[#A8541D] text-white'
+                      : 'bg-white text-[#A8541D] border border-[#A8541D]/30 hover:bg-[#FDF7E5]'
+                  }`}
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>No completadas ({stats.incompleteCount})</span>
+                </button>
+              </div>
+
+              {/* Filter & Export Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                  <div className="relative flex-1 min-w-[180px] max-w-xs">
+                    <Search className="w-3.5 h-3.5 text-[#615D57] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Buscar cliente, email, ref. o moto..."
+                      className="w-full h-9 pl-8 pr-3 rounded-full bg-white border border-black/12 text-xs text-[#141413] focus:border-[#A8541D] focus:outline-none"
+                    />
+                  </div>
+
+                  <select
+                    value={filterKind}
+                    onChange={(e) => setFilterKind(e.target.value)}
+                    aria-label="Filtrar por tipo"
+                    className="h-9 px-3 rounded-full bg-white border border-black/12 text-xs font-medium text-[#141413]"
+                  >
+                    <option value="todos">Todos los tipos</option>
+                    <option value="rental">Alquiler / Escapada</option>
+                    <option value="event">Eventos / Sesiones</option>
+                    <option value="luggage">Envío de Maletas</option>
+                  </select>
+
+                  <select
+                    value={filterStatus}
+                    onChange={(e) => setFilterStatus(e.target.value)}
+                    aria-label="Filtrar reservas por estado"
+                    className="h-9 px-3 rounded-full bg-white border border-black/12 text-xs font-medium text-[#141413]"
+                  >
+                    <option value="todas">Todos los estados</option>
+                    {Object.entries(STATUS_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => fetchBookings(authToken)}
+                    className="h-9 px-3.5 rounded-full bg-white hover:bg-[#F1EEE7] border border-black/12 text-xs font-medium text-[#141413] inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Actualizar</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="h-9 px-4 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Exportar CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="h-9 px-3.5 rounded-full bg-white hover:bg-[#FEF2F2] border border-black/12 text-xs font-medium text-[#615D57] hover:text-[#B91C1C] inline-flex items-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Bloquear</span>
+                  </button>
+                </div>
+              </div>
+
+              {loadingBookings ? (
+                <p className="text-sm text-[#615D57] py-8 text-center">
+                  Cargando reservas almacenadas...
+                </p>
+              ) : visibleBookings.length === 0 ? (
+                <div className="rounded-xl bg-white border border-black/10 p-8 text-center text-sm text-[#615D57]">
+                  {completionTab === 'no-completadas'
+                    ? 'Aún no hay reservas iniciadas sin finalizar en esta categoría.'
+                    : 'No hay registros que coincidan con el filtro actual.'}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {visibleBookings.map((b) => {
+                    const isExpanded = Boolean(expandedIds[b.id]);
+                    const isIncomplete = b.completionStage === 'no-completada';
+                    const cleanDigits = b.customerPhone.replace(/\D/g, '');
+                    const waDigits =
+                      cleanDigits.length === 9 ? `34${cleanDigits}` : cleanDigits;
+                    const hasReachableEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+                      b.customerEmail
+                    );
+                    const mailSubject = isIncomplete
+                      ? `¿Te ayudamos con tu reserva en Harley Experiences? (${b.title})`
+                      : `Harley Experiences · Referencia ${b.id}`;
+                    const mailBody = isIncomplete
+                      ? `Hola ${b.customerName},\n\nHemos visto que empezaste a configurar una experiencia (${b.title} · ${b.dateRangeLabel}) en Harley Experiences y quedó pendiente de finalizar.\n\nSi tienes cualquier duda sobre fechas, equipamiento o precios, escríbenos por aquí o por WhatsApp al 672 004 671 y te ayudamos encantados.\n\nUn saludo,\nHarley Experiences`
+                      : `Hola ${b.customerName},\n\nRespecto a tu reserva ${b.id} (${b.title} · ${b.dateRangeLabel}):\n\n`;
+
+                    return (
+                      <div
+                        key={b.id}
+                        className={`rounded-xl border p-4 space-y-2.5 ${
+                          isIncomplete
+                            ? 'bg-[#FFFDF8] border-[#A8541D]/30'
+                            : 'bg-white border-black/10'
+                        }`}
+                      >
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-mono font-semibold text-[#A8541D]">
+                                {b.id}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
+                                  isIncomplete
+                                    ? 'bg-[#FDF7E5] text-[#A8541D] border border-[#A8541D]/35'
+                                    : 'bg-[#F0FDF4] text-[#15803D] border border-[#15803D]/30'
+                                }`}
+                              >
+                                {isIncomplete ? 'No completada' : 'Completada'}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                                  KIND_STYLES[b.kind] || KIND_STYLES.rental
+                                }`}
+                              >
+                                {KIND_LABELS[b.kind] || b.kind}
+                              </span>
+                              {!isIncomplete && (
+                                <span
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                    STATUS_STYLES[b.managementStatus] ||
+                                    STATUS_STYLES['pendiente-verificacion']
+                                  }`}
+                                >
+                                  {STATUS_LABELS[b.managementStatus] || b.managementStatus}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-[#615D57] font-mono">
+                                {new Date(b.savedAt).toLocaleString('es-ES')}
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-semibold text-[#141413] mt-1">
+                              {b.title} — {b.customerName}
+                            </h3>
+                            <p className="text-xs text-[#615D57]">
+                              {b.dateRangeLabel} · {b.hotelLabel}
+                              {isIncomplete && b.abandonedStep
+                                ? ` · Detenido en: ${b.abandonedStep}`
+                                : ''}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <div className="text-right mr-1">
+                              <span className="block text-[11px] text-[#615D57]">
+                                {b.paymentMethod}
+                              </span>
+                              <span className="text-base font-mono font-semibold text-[#141413]">
+                                {formatEurAmount(b.totalEur)} €{b.kind === 'owner' ? '/día' : ''}
+                              </span>
+                            </div>
+
+                            {!isIncomplete && (
+                              <select
+                                value={b.managementStatus}
+                                onChange={(e) =>
+                                  handleUpdateStatus(
+                                    b.id,
+                                    e.target.value as BookingManagementStatus
+                                  )
+                                }
+                                aria-label={`Cambiar estado de ${b.id}`}
+                                className="h-9 px-2.5 rounded-lg bg-[#FAF9F6] border border-black/15 text-xs font-medium text-[#141413]"
+                              >
+                                {Object.entries(STATUS_LABELS).map(([key, label]) => (
+                                  <option key={key} value={key}>
+                                    {label}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+
+                            {waDigits.length >= 6 && (
+                              <a
+                                href={`https://wa.me/${waDigits}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Abrir WhatsApp con ${b.customerName}`}
+                                className="h-9 px-2.5 rounded-lg bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#15803D]/25 text-[#15803D] text-xs font-medium inline-flex items-center gap-1"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>{b.customerPhone}</span>
+                              </a>
+                            )}
+
+                            {hasReachableEmail && (
+                              <a
+                                href={`mailto:${b.customerEmail}?subject=${encodeURIComponent(
+                                  mailSubject
+                                )}&body=${encodeURIComponent(mailBody)}`}
+                                title={`Enviar email a ${b.customerEmail}`}
+                                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                                  isIncomplete
+                                    ? 'bg-[#141413] hover:bg-[#2B2927] border-[#141413] text-[#FAF9F6]'
+                                    : 'bg-[#FAF9F6] hover:bg-[#F1EEE7] border-black/12 text-[#141413]'
+                                }`}
+                              >
+                                <Mail
+                                  className={`w-3.5 h-3.5 ${
+                                    isIncomplete ? 'text-[#E5B88B]' : 'text-[#A8541D]'
+                                  }`}
+                                />
+                                <span>
+                                  {isIncomplete ? 'Enviar email' : b.customerEmail}
+                                </span>
+                              </a>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedIds((prev) => ({
+                                  ...prev,
+                                  [b.id]: !prev[b.id],
+                                }))
+                              }
+                              className="h-9 px-2.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F1EEE7] border border-black/12 text-xs text-[#615D57] inline-flex items-center gap-1"
+                            >
+                              <span>{isExpanded ? 'Ocultar' : 'Detalle'}</span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBooking(b.id)}
+                              title="Eliminar registro"
+                              aria-label={`Eliminar registro ${b.id}`}
+                              className="h-9 w-9 rounded-lg bg-[#FAF9F6] hover:bg-[#FEF2F2] border border-black/12 text-[#615D57] hover:text-[#B91C1C] flex items-center justify-center transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isIncomplete ? (
+                          <p className="text-[11px] text-[#A8541D]">
+                            Cliente sin completar reserva · Email: {b.customerEmail} · Tel:{' '}
+                            {b.customerPhone}
+                          </p>
+                        ) : b.emailStatus === 'sent' ? (
+                          <p className="text-[11px] text-[#15803D] inline-flex items-center gap-1">
+                            <Check className="w-3 h-3" />
+                            <span>
+                              Correo automático enviado al cliente (copia a wrc41971@gmail.com)
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[#615D57]">
+                            Reserva registrada en archivo privado (copia a wrc41971@gmail.com al
+                            configurar SMTP).
+                          </p>
+                        )}
+
+                        {isExpanded && (
+                          <div className="space-y-3">
+                            {b.summaryText && (
+                              <pre className="whitespace-pre-wrap font-sans text-xs text-[#141413] bg-[#FAF9F6] border border-black/8 rounded-lg p-3 leading-relaxed">
+                                {b.summaryText}
+                              </pre>
+                            )}
+                            {b.photos && b.photos.length > 0 && (
+                              <div className="space-y-2">
+                                <p className="text-[11px] font-semibold text-[#141413]">
+                                  Fotografías adjuntas ({b.photos.length}):
+                                </p>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                  {b.photos.map((photo, idx) => (
+                                    <a
+                                      key={`${b.id}-photo-${idx}`}
+                                      href={photo.dataUrl}
+                                      download={photo.name || `${b.id}-foto-${idx + 1}.jpg`}
+                                      title="Descargar fotografía"
+                                      className="group relative aspect-[4/3] rounded-lg overflow-hidden border border-black/15 bg-[#EAE6DD] block"
+                                    >
+                                      <img
+                                        src={photo.dataUrl}
+                                        alt={photo.name}
+                                        className="w-full h-full object-cover"
+                                      />
+                                      <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-[#141413]/80 text-white text-[10px] font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                                        Descargar
+                                      </span>
+                                    </a>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
