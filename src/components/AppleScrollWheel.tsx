@@ -17,7 +17,7 @@ interface AppleScrollWheelProps {
   className?: string;
 }
 
-const ITEM_HEIGHT = 34;
+const ITEM_HEIGHT = 32;
 const CYCLES = 9;
 const MIDDLE_CYCLE = 4;
 
@@ -245,17 +245,17 @@ export const AppleScrollWheel: React.FC<AppleScrollWheelProps> = ({
         {/* Top / bottom cylindrical drum curvature shading */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[58px] z-20 bg-gradient-to-b from-[#E5E0D5] via-[#EFECE4]/88 to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[56px] z-20 bg-gradient-to-b from-[#E5E0D5] via-[#EFECE4]/88 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[58px] z-20 bg-gradient-to-t from-[#E5E0D5] via-[#EFECE4]/88 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[56px] z-20 bg-gradient-to-t from-[#E5E0D5] via-[#EFECE4]/88 to-transparent"
         />
 
         {/* Floating 3D center selection lens */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-1.5 top-[68px] h-[34px] z-10 rounded-lg bg-white border border-[#A8541D]/45 shadow-[0_4px_12px_rgba(20,20,19,0.12),inset_0_1px_0_rgba(255,255,255,1)]"
+          className="pointer-events-none absolute inset-x-1 top-[64px] h-[32px] z-10 rounded-lg bg-white border border-[#A8541D]/45 shadow-[0_4px_12px_rgba(20,20,19,0.12),inset_0_1px_0_rgba(255,255,255,1)]"
         />
 
         {/* Subtle compact nudge controls */}
@@ -263,7 +263,7 @@ export const AppleScrollWheel: React.FC<AppleScrollWheelProps> = ({
           type="button"
           onClick={() => stepBy(-1)}
           aria-label={`Anterior en ${ariaLabel}`}
-          className="absolute top-0.5 left-1/2 -translate-x-1/2 z-30 h-5 w-10 rounded-full flex items-center justify-center text-[#57534E]/80 hover:text-[#141413] hover:bg-white/80 transition-colors"
+          className="absolute top-0.5 left-1/2 -translate-x-1/2 z-30 h-5 w-8 rounded-full flex items-center justify-center text-[#57534E]/80 hover:text-[#141413] hover:bg-white/80 transition-colors"
         >
           <ChevronUp className="w-3 h-3" />
         </button>
@@ -271,12 +271,12 @@ export const AppleScrollWheel: React.FC<AppleScrollWheelProps> = ({
           type="button"
           onClick={() => stepBy(1)}
           aria-label={`Siguiente en ${ariaLabel}`}
-          className="absolute bottom-0.5 left-1/2 -translate-x-1/2 z-30 h-5 w-10 rounded-full flex items-center justify-center text-[#57534E]/80 hover:text-[#141413] hover:bg-white/80 transition-colors"
+          className="absolute bottom-0.5 left-1/2 -translate-x-1/2 z-30 h-5 w-8 rounded-full flex items-center justify-center text-[#57534E]/80 hover:text-[#141413] hover:bg-white/80 transition-colors"
         >
           <ChevronDown className="w-3 h-3" />
         </button>
 
-        {/* Scrollable 5-row drum (5 * 34px = 170px) */}
+        {/* Scrollable 5-row drum (5 * 32px = 160px) */}
         <div
           ref={scrollerRef}
           role="listbox"
@@ -288,9 +288,9 @@ export const AppleScrollWheel: React.FC<AppleScrollWheelProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerLeave={handlePointerUp}
-          className="relative z-20 h-[170px] overflow-y-auto snap-y snap-mandatory cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-[#A8541D] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          className="relative z-20 h-[160px] overflow-y-auto snap-y snap-mandatory cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-[#A8541D] [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         >
-          {!shouldLoop && <div className="h-[68px] shrink-0" aria-hidden="true" />}
+          {!shouldLoop && <div className="h-[64px] shrink-0" aria-hidden="true" />}
 
           {repeatedItems.map((item) => {
             const isSelected = item.value === value;
@@ -312,7 +312,7 @@ export const AppleScrollWheel: React.FC<AppleScrollWheelProps> = ({
                     el.scrollTo({ top: targetTop, behavior: 'smooth' });
                   }
                 }}
-                className={`w-full h-[34px] px-2 snap-start flex flex-col items-center justify-center transition-all duration-100 ${
+                className={`w-full h-[32px] px-1.5 snap-start flex flex-col items-center justify-center transition-all duration-100 ${
                   isSelected
                     ? 'text-[#141413] font-semibold scale-100'
                     : 'text-[#6E6A63] opacity-65 hover:opacity-95 scale-[0.90]'
@@ -330,7 +330,7 @@ export const AppleScrollWheel: React.FC<AppleScrollWheelProps> = ({
             );
           })}
 
-          {!shouldLoop && <div className="h-[68px] shrink-0" aria-hidden="true" />}
+          {!shouldLoop && <div className="h-[64px] shrink-0" aria-hidden="true" />}
         </div>
       </div>
     </div>

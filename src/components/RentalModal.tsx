@@ -1032,12 +1032,11 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                     ? 'Reserva Guiada paso a paso'
                     : '¿Prefieres que te guiemos paso a paso?'}
                 </p>
-                <span className="hidden md:inline text-[11px] text-[#57534E] truncate">
-                  ·{' '}
-                  {isGuidedMode
-                    ? 'Sin calendario: ruleta estilo Apple, seguridad, hoteles y pago'
-                    : 'Ruleta infinita estilo Apple sin calendario'}
-                </span>
+                {!isGuidedMode && (
+                  <span className="hidden md:inline text-[11px] text-[#57534E] truncate">
+                    · Reserva paso a paso sin calendario
+                  </span>
+                )}
               </div>
               <button
                 type="button"

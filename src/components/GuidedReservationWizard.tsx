@@ -283,14 +283,12 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
     return {
       day: String(d.getDate()).padStart(2, '0'),
       month: String(d.getMonth() + 1).padStart(2, '0'),
-      year: String(d.getFullYear()),
       duration: String(Math.max(1, Math.min(21, selectedDates.length || 2))),
     };
   }, []);
 
   const [wheelDay, setWheelDay] = useState<string>(initialDateParts.day);
   const [wheelMonth, setWheelMonth] = useState<string>(initialDateParts.month);
-  const [wheelYear, setWheelYear] = useState<string>(initialDateParts.year);
   const [wheelDuration, setWheelDuration] = useState<string>(initialDateParts.duration);
 
   const [wheelPickupTime, setWheelPickupTime] = useState<string>(pickupTime || '10:00');
@@ -330,22 +328,13 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
     []
   );
 
-  const yearOptions: WheelOption[] = useMemo(
-    () =>
-      [currentYear, currentYear + 1, currentYear + 2].map((y) => ({
-        value: String(y),
-        label: String(y),
-      })),
-    [currentYear]
-  );
-
   const resolvedStartIso = useMemo(() => {
-    const y = Number(wheelYear) || currentYear;
+    const y = currentYear;
     const m = Number(wheelMonth) || 1;
     const maxDays = new Date(y, m, 0).getDate();
     const d = Math.min(Number(wheelDay) || 1, maxDays);
     return formatIsoDate(new Date(y, m - 1, d));
-  }, [wheelYear, wheelMonth, wheelDay, currentYear]);
+  }, [wheelMonth, wheelDay, currentYear]);
 
   const isStartDateInPast = resolvedStartIso < todayIso;
 
@@ -413,7 +402,6 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
     const t = parseIsoDate(todayIso);
     setWheelDay(String(t.getDate()).padStart(2, '0'));
     setWheelMonth(String(t.getMonth() + 1).padStart(2, '0'));
-    setWheelYear(String(t.getFullYear()));
     setDatesStepConfirmed(false);
     setStepNotice('');
   };
@@ -713,31 +701,27 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
             </span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-            {/* 3-Column Infinite Apple Alarm Wheel for Start Date */}
-            <div className="lg:col-span-8 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-semibold text-[#141413]">
-                  Fecha de inicio (gira o arrastra como la alarma del iPhone)
-                </p>
-                {isStartDateInPast && (
-                  <button
-                    type="button"
-                    onClick={jumpToTodayWheel}
-                    className="text-[11px] font-semibold text-[#A8541D] hover:underline whitespace-nowrap"
-                  >
-                    Empezar desde hoy
-                  </button>
-                )}
-              </div>
+          <div className="flex flex-col items-center gap-2">
+            {isStartDateInPast && (
+              <button
+                type="button"
+                onClick={jumpToTodayWheel}
+                className="text-[11px] font-semibold text-[#A8541D] hover:underline whitespace-nowrap"
+              >
+                Empezar desde hoy
+              </button>
+            )}
 
-              <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-9 w-full">
+              {/* 2-Column Centered Equal-Spacing Wheels for Start Date (Current Year) */}
+              <div className="flex items-center justify-center gap-4">
                 <AppleScrollWheel
                   label="Día"
                   ariaLabel="Día de recogida"
                   options={dayOptions}
                   value={wheelDay}
                   infinite
+                  className="w-[84px] sm:w-[90px]"
                   onChange={(v) => {
                     setWheelDay(v);
                     setDatesStepConfirmed(false);
@@ -750,42 +734,32 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                   options={monthOptions}
                   value={wheelMonth}
                   infinite
+                  className="w-[84px] sm:w-[90px]"
                   onChange={(v) => {
                     setWheelMonth(v);
                     setDatesStepConfirmed(false);
                     setStepNotice('');
                   }}
                 />
+              </div>
+
+              <div className="hidden sm:block w-px h-28 bg-black/15 shrink-0" aria-hidden="true" />
+
+              {/* Compact Duration Wheel (clearly separated) */}
+              <div className="w-[132px] shrink-0">
                 <AppleScrollWheel
-                  label="Año"
-                  ariaLabel="Año de recogida"
-                  options={yearOptions}
-                  value={wheelYear}
+                  label="Días (24 h)"
+                  ariaLabel="Número de días de alquiler"
+                  options={durationOptions}
+                  value={wheelDuration}
                   infinite
                   onChange={(v) => {
-                    setWheelYear(v);
+                    setWheelDuration(v);
                     setDatesStepConfirmed(false);
                     setStepNotice('');
                   }}
                 />
               </div>
-            </div>
-
-            {/* Duration Infinite Wheel */}
-            <div className="lg:col-span-4 space-y-1.5">
-              <p className="text-[11px] font-semibold text-[#141413]">Duración del alquiler</p>
-              <AppleScrollWheel
-                label="Días (24 h)"
-                ariaLabel="Número de días de alquiler"
-                options={durationOptions}
-                value={wheelDuration}
-                infinite
-                onChange={(v) => {
-                  setWheelDuration(v);
-                  setDatesStepConfirmed(false);
-                  setStepNotice('');
-                }}
-              />
             </div>
           </div>
 
@@ -890,13 +864,14 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-5 max-w-xl mx-auto">
+          <div className="flex items-center justify-center gap-4 sm:gap-6 mx-auto">
             <AppleScrollWheel
               label="Hora de recogida"
               ariaLabel="Hora de recogida en ruleta"
               options={timeWheelOptions}
               value={wheelPickupTime}
               infinite
+              className="w-[120px] sm:w-[130px]"
               onChange={(v) => {
                 setWheelPickupTime(v);
                 setHoursStepConfirmed(false);
@@ -910,6 +885,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
               options={timeWheelOptions}
               value={wheelReturnTime}
               infinite
+              className="w-[120px] sm:w-[130px]"
               onChange={(v) => {
                 setWheelReturnTime(v);
                 setHoursStepConfirmed(false);
