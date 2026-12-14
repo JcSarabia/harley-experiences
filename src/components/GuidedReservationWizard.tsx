@@ -439,8 +439,8 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
       onChangeSelectedGearItems(DEFAULT_COMPLIMENTARY_GEAR);
     } else {
       onChangeSelectedGearItems([
-        { itemId: 'casco-sena-intercom', quantity: 2, size: 'M' },
-        { itemId: 'guantes-degend-piel', quantity: 2, size: 'M' },
+        { itemId: 'casco-sena-intercom', quantity: 2, size: 'L' },
+        { itemId: 'guantes-degend-piel', quantity: 2, size: '' },
       ]);
     }
     setGearStepConfirmed(true);
@@ -999,7 +999,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                 Pack Jet + Guantes Degend
               </p>
               <p className="text-[11px] text-[#57534E] mt-0.5 leading-snug">
-                1× Casco Jet + 1× Guantes. Gratis con Hotel de los nuestros (48 € solo moto).
+                1× Casco Jet + 1× Guantes. Gratis con Hotel de los nuestros (11 €/día solo moto).
               </p>
             </button>
 
@@ -1091,7 +1091,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                             {item.name}
                           </h4>
                           <span className="text-[11px] font-mono font-semibold tabular-nums text-[#A8541D] shrink-0">
-                            {isComplimentary && qty <= 1 ? 'Gratis' : `${item.experiencePriceEur} €`}
+                            {isComplimentary && qty <= 1 ? 'Gratis' : `${item.dailyRateEur} €/día`}
                           </span>
                         </div>
                         <p className="text-[10px] text-[#615D57] leading-tight line-clamp-2 mt-0.5">
@@ -1102,24 +1102,32 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
 
                     <div className="pt-1.5 border-t border-black/8 flex items-center justify-between gap-2">
                       {qty > 0 && item.sizes.length > 0 ? (
-                        <div className="flex items-center gap-0.5 flex-wrap">
-                          {item.sizes.map((sz) => (
-                            <button
-                              key={sz}
-                              type="button"
-                              onClick={() => updateGearSize(item.id, sz)}
-                              className={`min-w-[20px] h-5 px-1 rounded text-[10px] font-mono ${
-                                activeSize === sz
-                                  ? 'bg-[#141413] text-[#FAF9F6] font-semibold'
-                                  : 'bg-white border border-black/10 text-[#615D57]'
-                              }`}
-                            >
-                              {sz}
-                            </button>
-                          ))}
-                        </div>
+                        item.sizes.length === 1 ? (
+                          <span className="text-[10px] font-mono font-semibold text-[#141413]">
+                            Talla única: {item.sizes[0]}
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-0.5 flex-wrap">
+                            {item.sizes.map((sz) => (
+                              <button
+                                key={sz}
+                                type="button"
+                                onClick={() => updateGearSize(item.id, sz)}
+                                className={`min-w-[20px] h-5 px-1 rounded text-[10px] font-mono ${
+                                  activeSize === sz
+                                    ? 'bg-[#141413] text-[#FAF9F6] font-semibold'
+                                    : 'bg-white border border-black/10 text-[#615D57]'
+                                }`}
+                              >
+                                {sz}
+                              </button>
+                            ))}
+                          </div>
+                        )
                       ) : (
-                        <span className="text-[10px] text-[#615D57]">Cantidad</span>
+                        <span className="text-[10px] text-[#615D57]">
+                          {item.sizes.length === 1 ? `Talla ${item.sizes[0]}` : 'Cantidad'}
+                        </span>
                       )}
 
                       <div className="inline-flex items-center gap-1 bg-white border border-black/10 rounded-full p-0.5 shrink-0">
@@ -1626,9 +1634,9 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
               <div className="flex items-center justify-between px-3 py-2 gap-2">
                 <span className="text-[#615D57]">
                   {gearPricing.hasComplimentaryPack
-                    ? 'Pack cortesía + material extra'
+                    ? `Pack cortesía + material extra (${Math.max(1, rentalDays)} ${Math.max(1, rentalDays) === 1 ? 'día' : 'días'})`
                     : gearPricing.totalUnits > 0
-                      ? `Material seguridad (${gearPricing.totalUnits} uds.)`
+                      ? `Material seguridad (${gearPricing.totalUnits} uds. · ${Math.max(1, rentalDays)} ${Math.max(1, rentalDays) === 1 ? 'día' : 'días'})`
                       : 'Equipamiento propio'}
                 </span>
                 <span className="font-mono tabular-nums text-[#141413] shrink-0">

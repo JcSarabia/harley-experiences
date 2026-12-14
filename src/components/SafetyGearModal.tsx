@@ -12,6 +12,7 @@ import { PhotoWatermark, SafeImage } from './HarleyLogo';
 interface SafetyGearModalProps {
   isOpen: boolean;
   isEscapadaMode: boolean;
+  rentalDays?: number;
   initialSelection: SelectedGearEntry[];
   onClose: () => void;
   onSaveSelection: (selection: SelectedGearEntry[]) => void;
@@ -22,10 +23,12 @@ type FilterTab = 'todos' | SafetyGearCategory;
 export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
   isOpen,
   isEscapadaMode,
+  rentalDays = 1,
   initialSelection,
   onClose,
   onSaveSelection,
 }) => {
+  const billableDays = Math.max(1, Math.round(rentalDays || 1));
   const [filterTab, setFilterTab] = useState<FilterTab>('todos');
   const [selectionMap, setSelectionMap] = useState<
     Record<string, { quantity: number; size: string }>
@@ -77,15 +80,17 @@ export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
     }
     return {
       activeEntries: entries,
-      pricing: calculateGearPricing(entries, isEscapadaMode),
+      pricing: calculateGearPricing(entries, isEscapadaMode, billableDays),
     };
-  }, [selectionMap, isEscapadaMode]);
+  }, [selectionMap, isEscapadaMode, billableDays]);
 
   if (!isOpen) return null;
 
   const updateQuantity = (itemId: string, delta: number) => {
+    const catalogItem = SAFETY_GEAR_CATALOG.find((g) => g.id === itemId);
+    const defaultSize = catalogItem ? catalogItem.sizes[1] || catalogItem.sizes[0] || '' : '';
     setSelectionMap((prev) => {
-      const current = prev[itemId] || { quantity: 0, size: 'M' };
+      const current = prev[itemId] || { quantity: 0, size: defaultSize };
       const nextQty = Math.max(0, Math.min(4, current.quantity + delta));
       return {
         ...prev,
@@ -189,7 +194,7 @@ export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
               onClick={() => applyQuickPreset('free-pack')}
               className="px-3 py-1.5 rounded-full bg-[#141413] text-[#FAF9F6] hover:bg-[#2B2927] font-medium transition-colors whitespace-nowrap"
             >
-              {isEscapadaMode ? 'Pack cortesía (Incluido)' : '1× Jet + 1× Guantes (48 €)'}
+              {isEscapadaMode ? 'Pack cortesía (Incluido)' : '1× Jet + 1× Guantes (11 €/día)'}
             </button>
             <button
               type="button"
@@ -269,7 +274,7 @@ export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
                           </span>
                         ) : (
                           <span className="text-sm font-mono font-semibold tabular-nums text-[#A8541D]">
-                            {item.experiencePriceEur} €
+                            {item.dailyRateEur} €/día
                           </span>
                         )}
                       </div>
@@ -283,10 +288,10 @@ export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] text-[#615D57]">
                         {isComplimentary
-                          ? `1.ª ud. cortesía en escapada (extra +${item.experiencePriceEur} €)`
+                          ? `1.ª ud. cortesía en escapada (extra +${item.dailyRateEur} €/día)`
                           : isComplimentaryItemType
-                            ? 'Con cargo en solo moto'
-                            : 'Precio por experiencia'}
+                            ? `Con cargo en solo moto (${item.dailyRateEur} €/día)`
+                            : `Precio por día (${billableDays} ${billableDays === 1 ? 'día' : 'días'})`}
                       </span>
 
                       <div className="inline-flex items-center gap-1.5 bg-[#F6F4EF] border border-black/8 rounded-full p-0.5 shrink-0">
@@ -316,23 +321,31 @@ export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
 
                     {isSelected && !isComplimentary && item.sizes.length > 0 && (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[#615D57]">Talla orientativa</span>
-                        <div className="flex items-center gap-1">
-                          {item.sizes.map((sz) => (
-                            <button
-                              key={sz}
-                              type="button"
-                              onClick={() => updateSize(item.id, sz)}
-                              className={`min-w-[28px] h-6 px-1.5 rounded-md text-[11px] font-mono transition-colors ${
-                                state.size === sz
-                                  ? 'bg-[#141413] text-[#FAF9F6] font-semibold'
-                                  : 'bg-[#F6F4EF] text-[#615D57] hover:text-[#141413]'
-                              }`}
-                            >
-                              {sz}
-                            </button>
-                          ))}
-                        </div>
+                        <span className="text-[11px] text-[#615D57]">
+                          {item.sizes.length === 1 ? 'Talla única disponible' : 'Talla orientativa'}
+                        </span>
+                        {item.sizes.length === 1 ? (
+                          <span className="min-w-[28px] h-6 px-2 rounded-md bg-[#141413] text-[#FAF9F6] text-[11px] font-mono font-semibold inline-flex items-center justify-center">
+                            {item.sizes[0]}
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-1">
+                            {item.sizes.map((sz) => (
+                              <button
+                                key={sz}
+                                type="button"
+                                onClick={() => updateSize(item.id, sz)}
+                                className={`min-w-[28px] h-6 px-1.5 rounded-md text-[11px] font-mono transition-colors ${
+                                  state.size === sz
+                                    ? 'bg-[#141413] text-[#FAF9F6] font-semibold'
+                                    : 'bg-[#F6F4EF] text-[#615D57] hover:text-[#141413]'
+                                }`}
+                              >
+                                {sz}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -352,10 +365,10 @@ export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
                     pricing.totalUnits === 1 ? 'artículo seleccionado' : 'artículos seleccionados'
                   }${
                     pricing.hasComplimentaryPack
-                      ? ' · Pack cortesía incluido por escapada'
+                      ? ` · Pack cortesía incluido (${billableDays} ${billableDays === 1 ? 'día' : 'días'})`
                       : isEscapadaMode
-                        ? ' · Precio único por la experiencia'
-                        : ' · Sin cortesía en solo moto'
+                        ? ` · Tarifa por día (${billableDays} ${billableDays === 1 ? 'día' : 'días'})`
+                        : ` · Sin cortesía en solo moto (${billableDays} ${billableDays === 1 ? 'día' : 'días'})`
                   }`}
             </p>
             <p className="text-lg font-mono font-semibold tabular-nums text-[#141413]">

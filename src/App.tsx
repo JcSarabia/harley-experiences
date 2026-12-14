@@ -1368,7 +1368,7 @@ export default function App() {
                   En tu escapada con hotel seleccionado incluimos el pack cortesía (1 Casco Jet
                   Clásico y 1 par de guantes Degend). En alquiler solo moto el casco y los guantes
                   llevan cargo, y puedes añadir cascos Sena Mesh, chaquetas de piel y vaqueros
-                  técnicos con tarifa fija por experiencia.
+                  técnicos con tarifa diaria por jornada de ruta.
                 </p>
               </div>
 

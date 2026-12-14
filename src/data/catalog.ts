@@ -885,17 +885,17 @@ export const SAFETY_GEAR_CATALOG: SafetyGearItem[] = [
     id: 'casco-sena-intercom',
     category: 'cascos',
     name: 'Casco Integral Sena con Intercomunicador',
-    subtitle: 'Sistema Mesh integrado de comunicación piloto-acompañante y audio HD',
-    experiencePriceEur: 45,
+    subtitle: 'Sistema Mesh integrado de comunicación piloto-acompañante y audio HD · Talla L',
+    dailyRateEur: 12,
     image: '/assets/aistudio/casco_sena_32adc098.jpg',
-    sizes: ['S', 'M', 'L', 'XL'],
+    sizes: ['L'],
   },
   {
     id: 'casco-jet-vintage',
     category: 'cascos',
     name: 'Casco Jet Clásico Negro & Camel',
     subtitle: 'Calota abierta estilo custom con interior acolchado en ante camel',
-    experiencePriceEur: 30,
+    dailyRateEur: 8,
     image: '/assets/aistudio/casco_jet_91fd5987.jpg',
     sizes: [],
   },
@@ -904,7 +904,7 @@ export const SAFETY_GEAR_CATALOG: SafetyGearItem[] = [
     category: 'equipamiento',
     name: 'Chaqueta de Piel Degend Hombre',
     subtitle: 'Cuero vacuno negro con hombros acolchados y protecciones CE Nivel 2',
-    experiencePriceEur: 40,
+    dailyRateEur: 16,
     image: '/assets/aistudio/degend_hombre_106c9a86.webp',
     sizes: ['M', 'L', 'XL', '2XL'],
   },
@@ -913,7 +913,7 @@ export const SAFETY_GEAR_CATALOG: SafetyGearItem[] = [
     category: 'equipamiento',
     name: 'Chaqueta de Piel Degend Mujer',
     subtitle: 'Corte entallado en piel negra con protecciones homologadas integradas',
-    experiencePriceEur: 40,
+    dailyRateEur: 16,
     image: '/assets/aistudio/degend_mujer_49321c5c.webp',
     sizes: ['XS', 'S', 'M', 'L'],
   },
@@ -922,7 +922,7 @@ export const SAFETY_GEAR_CATALOG: SafetyGearItem[] = [
     category: 'equipamiento',
     name: 'Vaquero Técnico Degend Hombre',
     subtitle: 'Denim reforzado antiabrasión con protecciones desmontables en rodilla',
-    experiencePriceEur: 30,
+    dailyRateEur: 8,
     image: '/assets/aistudio/vaquero_hombre_del_bbedf015.png',
     backImage: '/assets/aistudio/vaquero_hombre_tras_9f8e66e2.png',
     sizes: ['30', '32', '34', '36'],
@@ -932,7 +932,7 @@ export const SAFETY_GEAR_CATALOG: SafetyGearItem[] = [
     category: 'equipamiento',
     name: 'Vaquero Técnico Degend Mujer',
     subtitle: 'Denim elástico de talle alto con refuerzo interno y protecciones CE',
-    experiencePriceEur: 30,
+    dailyRateEur: 8,
     image: '/assets/aistudio/vaquero_mujer_del_03214e88.png',
     backImage: '/assets/aistudio/vaquero_degend_mujer_tras_0d3cc811.png',
     sizes: ['36', '38', '40', '42'],
@@ -942,7 +942,7 @@ export const SAFETY_GEAR_CATALOG: SafetyGearItem[] = [
     category: 'equipamiento',
     name: 'Guantes de Piel Degend Vintage',
     subtitle: 'Piel marrón envejecida con refuerzo rígido en nudillos y cierre de cremallera',
-    experiencePriceEur: 18,
+    dailyRateEur: 3,
     image: '/assets/aistudio/guantes_degend_c3eaf9a9.jpg',
     sizes: [],
   },
@@ -978,8 +978,10 @@ export interface GearPricingSummary {
 
 export const calculateGearPricing = (
   entries: SelectedGearEntry[],
-  allowComplimentaryPack = true
+  allowComplimentaryPack = true,
+  days = 1
 ): GearPricingSummary => {
+  const billableDays = Math.max(1, Math.round(days || 1));
   const lines: GearLinePricing[] = [];
   let totalUnits = 0;
   let complimentaryUnitsCount = 0;
@@ -995,14 +997,24 @@ export const calculateGearPricing = (
         ? Math.min(1, entry.quantity)
         : 0;
     const paidUnits = Math.max(0, entry.quantity - complimentaryUnits);
-    const netEur = paidUnits * item.experiencePriceEur;
+    const netEur = paidUnits * item.dailyRateEur * billableDays;
 
     totalUnits += entry.quantity;
     complimentaryUnitsCount += complimentaryUnits;
     netTotalEur += netEur;
 
+    const normalizedSize =
+      item.sizes.length === 1
+        ? item.sizes[0]
+        : item.sizes.length === 0
+          ? ''
+          : item.sizes.includes(entry.size)
+            ? entry.size
+            : item.sizes[1] || item.sizes[0] || '';
+
     lines.push({
       ...entry,
+      size: normalizedSize,
       item,
       complimentaryUnits,
       paidUnits,

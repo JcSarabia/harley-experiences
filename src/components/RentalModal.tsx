@@ -455,7 +455,8 @@ export const RentalModal: React.FC<RentalModalProps> = ({
       ) / 100;
     const draftGearSubtotal = calculateGearPricing(
       selectedGearItems,
-      hotelMode === 'partner'
+      hotelMode === 'partner',
+      Math.max(1, sortedSelectedDates.length)
     ).netTotalEur;
     const draftHotelSubtotal = partnerHotel ? partnerHotel.nightlyRateEur * nightsCount : 0;
     const draftLuggageSubtotal = needsLuggage
@@ -604,8 +605,8 @@ export const RentalModal: React.FC<RentalModalProps> = ({
   const isEscapadaMode = hotelMode === 'partner';
 
   const gearPricing = useMemo(
-    () => calculateGearPricing(selectedGearItems, isEscapadaMode),
-    [selectedGearItems, isEscapadaMode]
+    () => calculateGearPricing(selectedGearItems, isEscapadaMode, Math.max(1, rentalDays)),
+    [selectedGearItems, isEscapadaMode, rentalDays]
   );
 
   const detailedGearLines = gearPricing.lines;
@@ -1701,8 +1702,8 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                       }
                       description={
                         isEscapadaMode
-                          ? 'Tu escapada en hotel seleccionado incluye el pack cortesía (1 Casco Jet Clásico + 1 par de Guantes Degend sin coste). Puedes añadir cascos Sena, chaquetas de piel y vaqueros.'
-                          : 'En alquiler solo moto no hay cortesía: Casco Jet (30 €) y Guantes Degend (18 €) llevan cargo. Si eliges «Hotel de los nuestros» (escapada) en el paso 04 pasarán a ser cortesía.'
+                          ? 'Tu escapada en hotel seleccionado incluye el pack cortesía (1 Casco Jet Clásico + 1 par de Guantes Degend sin coste). Puedes añadir cascos Sena, chaquetas de piel y vaqueros por día.'
+                          : 'En alquiler solo moto no hay cortesía: Casco Jet (8 €/día) y Guantes Degend (3 €/día) llevan cargo. Si eliges «Hotel de los nuestros» (escapada) en el paso 04 pasarán a ser cortesía.'
                       }
                       priceLabel={
                         hasGearSelected
@@ -1768,24 +1769,30 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                                     line.item.sizes.length > 0 && (
                                       <div className="flex flex-wrap items-center gap-1 mt-1">
                                         <span className="text-[11px] text-[#615D57] mr-1">
-                                          Talla:
+                                          {line.item.sizes.length === 1 ? 'Talla única:' : 'Talla:'}
                                         </span>
-                                        {line.item.sizes.map((sz) => (
-                                          <button
-                                            key={sz}
-                                            type="button"
-                                            onClick={() =>
-                                              handleInlineGearSizeChange(line.itemId, sz)
-                                            }
-                                            className={`min-w-[24px] h-5 px-1.5 rounded text-[10px] font-mono transition-colors ${
-                                              line.size === sz
-                                                ? 'bg-[#141413] text-[#FAF9F6] font-semibold'
-                                                : 'bg-[#F6F4EF] text-[#615D57] hover:text-[#141413]'
-                                            }`}
-                                          >
-                                            {sz}
-                                          </button>
-                                        ))}
+                                        {line.item.sizes.length === 1 ? (
+                                          <span className="min-w-[24px] h-5 px-1.5 rounded text-[10px] font-mono bg-[#141413] text-[#FAF9F6] font-semibold inline-flex items-center justify-center">
+                                            {line.item.sizes[0]}
+                                          </span>
+                                        ) : (
+                                          line.item.sizes.map((sz) => (
+                                            <button
+                                              key={sz}
+                                              type="button"
+                                              onClick={() =>
+                                                handleInlineGearSizeChange(line.itemId, sz)
+                                              }
+                                              className={`min-w-[24px] h-5 px-1.5 rounded text-[10px] font-mono transition-colors ${
+                                                line.size === sz
+                                                  ? 'bg-[#141413] text-[#FAF9F6] font-semibold'
+                                                  : 'bg-[#F6F4EF] text-[#615D57] hover:text-[#141413]'
+                                              }`}
+                                            >
+                                              {sz}
+                                            </button>
+                                          ))
+                                        )}
                                       </div>
                                     )}
                                 </div>
@@ -1807,9 +1814,14 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                                     </div>
                                   )
                                 ) : (
-                                  <span className="font-mono tabular-nums text-[#141413] font-medium">
-                                    {line.netEur} €
-                                  </span>
+                                  <div className="flex flex-col items-end gap-0.5">
+                                    <span className="font-mono tabular-nums text-[#141413] font-medium">
+                                      {line.netEur} €
+                                    </span>
+                                    <span className="text-[10px] text-[#615D57] font-mono tabular-nums">
+                                      {line.item.dailyRateEur} €/día × {Math.max(1, rentalDays)} {Math.max(1, rentalDays) === 1 ? 'día' : 'días'}
+                                    </span>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -3008,6 +3020,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
       <SafetyGearModal
         isOpen={gearModalOpen}
         isEscapadaMode={isEscapadaMode}
+        rentalDays={Math.max(1, rentalDays)}
         initialSelection={selectedGearItems}
         onClose={() => setGearModalOpen(false)}
         onSaveSelection={setSelectedGearItems}

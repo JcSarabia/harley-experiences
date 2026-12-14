@@ -62,7 +62,7 @@ export interface SafetyGearItem {
   category: SafetyGearCategory;
   name: string;
   subtitle: string;
-  experiencePriceEur: number;
+  dailyRateEur: number;
   image: string;
   backImage?: string;
   sizes: string[];
