@@ -285,3 +285,89 @@ export interface MotorcycleReview {
   comment: string;
   photos?: ReviewPhoto[];
 }
+
+export type AnalyticsDeviceType = 'desktop' | 'mobile' | 'tablet';
+export type AnalyticsAudienceFilter = 'clients' | 'all' | 'owner';
+
+export interface AnalyticsVisitRecord {
+  id: string;
+  sessionId: string;
+  visitedAt: string;
+  countryCode: string;
+  countryName: string;
+  region: string;
+  city: string;
+  lat?: number;
+  lon?: number;
+  ipHash: string;
+  ipMasked: string;
+  isOwner: boolean;
+  isLocalPreview?: boolean;
+  deviceType: AnalyticsDeviceType;
+  viewportW: number;
+  viewportH: number;
+  source: string;
+  entryPath: string;
+  maxScrollPct: number;
+  durationSec: number;
+  clicksCount: number;
+}
+
+export interface HeatmapClickPoint {
+  id: string;
+  sessionId: string;
+  clickedAt: string;
+  xPct: number;
+  yPct: number;
+  sectionId: string;
+  elementLabel: string;
+  deviceType: AnalyticsDeviceType;
+  isOwner?: boolean;
+}
+
+export interface AnalyticsGeoPoint {
+  countryCode: string;
+  countryName: string;
+  region: string;
+  city: string;
+  lat?: number;
+  lon?: number;
+  count: number;
+  pct: number;
+  clientCount: number;
+  ownerCount: number;
+}
+
+export interface OwnerIpEntry {
+  ipHash: string;
+  ipMasked: string;
+  label: string;
+  addedAt: string;
+}
+
+export interface AnalyticsSummaryPayload {
+  audienceFilter: AnalyticsAudienceFilter;
+  totalVisits: number;
+  totalAllVisits: number;
+  totalClientVisits: number;
+  totalOwnerVisits: number;
+  todayVisits: number;
+  last7DaysVisits: number;
+  totalClicks: number;
+  avgDurationSec: number;
+  avgScrollPct: number;
+  currentIpMasked: string;
+  currentIpHash: string;
+  currentIpIsOwner: boolean;
+  ownerIps: OwnerIpEntry[];
+  deviceBreakdown: Array<{ deviceType: AnalyticsDeviceType; label: string; count: number; pct: number }>;
+  sourceBreakdown: Array<{ source: string; count: number; pct: number }>;
+  geoBreakdown: AnalyticsGeoPoint[];
+  dailySeries: Array<{ date: string; label: string; visits: number; clicks: number }>;
+  sectionBreakdown: Array<{ sectionId: string; label: string; clicks: number; pct: number }>;
+  topElements: Array<{ label: string; sectionId: string; clicks: number; pct: number }>;
+  scrollFunnel: Array<{ label: string; threshold: number; pct: number; count: number }>;
+  recentVisits: AnalyticsVisitRecord[];
+  heatmapPoints: HeatmapClickPoint[];
+}
+

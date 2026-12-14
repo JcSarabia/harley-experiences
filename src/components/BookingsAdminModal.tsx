@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  CalendarCheck2,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Download,
+  Flame,
+  Globe2,
   Lock,
   LogOut,
   Mail,
@@ -17,11 +20,28 @@ import {
   X,
 } from 'lucide-react';
 import { formatEurAmount } from '../data/catalog';
-import { BookingManagementStatus, StoredReservationRecord } from '../types';
+import {
+  AnalyticsAudienceFilter,
+  AnalyticsDeviceType,
+  AnalyticsSummaryPayload,
+  BookingManagementStatus,
+  HeatmapClickPoint,
+  StoredReservationRecord,
+} from '../types';
+import { AnalyticsHeatmapPanel } from './AnalyticsHeatmapPanel';
+import { getCurrentAnalyticsSessionId } from '../utils/analyticsTracker';
+
+export type AdminSectionTab = 'bookings' | 'visits' | 'heatmap';
 
 interface BookingsAdminModalProps {
   isOpen: boolean;
   onClose: () => void;
+  activeSection?: AdminSectionTab;
+  onChangeSection?: (tab: AdminSectionTab) => void;
+  onLaunchLiveHeatmap?: (
+    deviceFilter: 'all' | AnalyticsDeviceType,
+    points: HeatmapClickPoint[]
+  ) => void;
 }
 
 type CompletionTab = 'todas' | 'completadas' | 'no-completadas';
@@ -59,6 +79,9 @@ const KIND_STYLES: Record<StoredReservationRecord['kind'], string> = {
 export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   isOpen,
   onClose,
+  activeSection: controlledSection,
+  onChangeSection,
+  onLaunchLiveHeatmap,
 }) => {
   const [initialized, setInitialized] = useState<boolean>(true);
   const [envManaged, setEnvManaged] = useState<boolean>(false);
@@ -66,8 +89,18 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   const [authToken, setAuthToken] = useState<string>('');
   const [pinInput, setPinInput] = useState<string>('');
   const [authError, setAuthError] = useState<string>('');
+  const [internalSection, setInternalSection] = useState<AdminSectionTab>('bookings');
+  const activeSection = controlledSection ?? internalSection;
+  const setActiveSection = (next: AdminSectionTab) => {
+    setInternalSection(next);
+    onChangeSection?.(next);
+  };
   const [bookings, setBookings] = useState<StoredReservationRecord[]>([]);
   const [loadingBookings, setLoadingBookings] = useState<boolean>(false);
+  const [analyticsData, setAnalyticsData] = useState<AnalyticsSummaryPayload | null>(null);
+  const [audienceFilter, setAudienceFilter] = useState<AnalyticsAudienceFilter>('clients');
+  const [loadingAnalytics, setLoadingAnalytics] = useState<boolean>(false);
+  const [analyticsError, setAnalyticsError] = useState<string>('');
   const [completionTab, setCompletionTab] = useState<CompletionTab>('todas');
   const [filterStatus, setFilterStatus] = useState<string>('todas');
   const [filterKind, setFilterKind] = useState<string>('todos');
@@ -119,6 +152,38 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
     }
   }, []);
 
+  const fetchAnalytics = useCallback(
+    async (token: string, audience: AnalyticsAudienceFilter = 'clients') => {
+      if (!token) return;
+      setLoadingAnalytics(true);
+      setAnalyticsError('');
+      try {
+        const res = await fetch(
+          `/api/analytics/summary?audience=${encodeURIComponent(audience)}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        );
+        if (res.status === 401) {
+          setAuthToken('');
+          setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+          return;
+        }
+        if (!res.ok) {
+          setAnalyticsError('No se pudieron cargar las estadísticas de visitas y mapa de calor.');
+          return;
+        }
+        const payload = (await res.json()) as AnalyticsSummaryPayload;
+        setAnalyticsData(payload);
+      } catch {
+        setAnalyticsError('Error de conexión al consultar las estadísticas.');
+      } finally {
+        setLoadingAnalytics(false);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     fetchAdminStatus();
@@ -126,6 +191,11 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       fetchBookings(authToken);
     }
   }, [isOpen, authToken, fetchAdminStatus, fetchBookings]);
+
+  useEffect(() => {
+    if (!isOpen || !authToken) return;
+    fetchAnalytics(authToken, audienceFilter);
+  }, [isOpen, authToken, audienceFilter, fetchAnalytics]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -188,7 +258,10 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pinInput }),
+        body: JSON.stringify({
+          password: pinInput,
+          sessionId: getCurrentAnalyticsSessionId(),
+        }),
       });
       const data = (await res.json()) as { token?: string; error?: string };
       if (!res.ok || !data.token) {
@@ -198,7 +271,10 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       setAuthToken(data.token);
       setPinInput('');
       setInitialized(true);
-      await fetchBookings(data.token);
+      await Promise.all([
+        fetchBookings(data.token),
+        fetchAnalytics(data.token, audienceFilter),
+      ]);
     } catch {
       setAuthError('Error al conectar con el servidor.');
     }
@@ -276,10 +352,57 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
     }
     setAuthToken('');
     setBookings([]);
+    setAnalyticsData(null);
+  };
+
+  const handleResetAnalytics = async () => {
+    if (!authToken) return;
+    try {
+      const res = await fetch('/api/analytics', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        await fetchAnalytics(authToken, audienceFilter);
+      }
+    } catch {
+      // Keep UI responsive
+    }
+  };
+
+  const handleToggleOwnerIp = async (payload: {
+    action: 'add' | 'remove';
+    ipHash?: string;
+    ipMasked?: string;
+    label?: string;
+    useCurrent?: boolean;
+  }) => {
+    if (!authToken) return;
+    try {
+      const res = await fetch('/api/analytics/owner-ip', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 401) {
+        setAuthToken('');
+        setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+        return;
+      }
+      if (res.ok) {
+        await fetchAnalytics(authToken, audienceFilter);
+      }
+    } catch {
+      // Keep UI responsive
+    }
   };
 
   return (
     <div
+      data-analytics-ignore="true"
       className="fixed inset-0 z-[85] flex items-center justify-center bg-[#141413]/55 backdrop-blur-md p-3 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
@@ -375,6 +498,90 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
             </form>
           ) : (
             <>
+              {/* Main Admin Navigation: Bookings | Visitor Map | Heatmap */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 pb-3.5">
+                <div
+                  className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#EFECE4] border border-black/10"
+                  role="tablist"
+                  aria-label="Secciones del panel privado"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSection === 'bookings'}
+                    onClick={() => setActiveSection('bookings')}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      activeSection === 'bookings'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    <CalendarCheck2 className="w-3.5 h-3.5 text-[#A8541D]" />
+                    <span>Reservas y Leads ({stats.total})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSection === 'visits'}
+                    onClick={() => {
+                      setActiveSection('visits');
+                      fetchAnalytics(authToken, audienceFilter);
+                    }}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      activeSection === 'visits'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    <Globe2 className="w-3.5 h-3.5 text-[#A8541D]" />
+                    <span>Mapa de Visitas ({analyticsData?.totalVisits ?? 0})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSection === 'heatmap'}
+                    onClick={() => {
+                      setActiveSection('heatmap');
+                      fetchAnalytics(authToken, audienceFilter);
+                    }}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      activeSection === 'heatmap'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5 text-[#A8541D]" />
+                    <span>Mapa de Calor ({analyticsData?.totalClicks ?? 0})</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="h-9 px-3.5 rounded-full bg-white hover:bg-[#FEF2F2] border border-black/12 text-xs font-medium text-[#615D57] hover:text-[#B91C1C] inline-flex items-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Bloquear</span>
+                </button>
+              </div>
+
+              {activeSection !== 'bookings' ? (
+                <AnalyticsHeatmapPanel
+                  mode={activeSection}
+                  audienceFilter={audienceFilter}
+                  onChangeAudienceFilter={setAudienceFilter}
+                  onToggleOwnerIp={handleToggleOwnerIp}
+                  data={analyticsData}
+                  loading={loadingAnalytics}
+                  error={analyticsError}
+                  onRefresh={() => fetchAnalytics(authToken, audienceFilter)}
+                  onResetAnalytics={handleResetAnalytics}
+                  onLaunchLiveHeatmap={(deviceFilter, points) => {
+                    onLaunchLiveHeatmap?.(deviceFilter, points);
+                  }}
+                />
+              ) : (
+                <>
               {/* Quick KPI Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-xl bg-[#F0FDF4] border border-[#15803D]/25 p-3.5">
@@ -512,14 +719,6 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Exportar CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="h-9 px-3.5 rounded-full bg-white hover:bg-[#FEF2F2] border border-black/12 text-xs font-medium text-[#615D57] hover:text-[#B91C1C] inline-flex items-center gap-1.5"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Bloquear</span>
                   </button>
                 </div>
               </div>
@@ -763,6 +962,8 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                     );
                   })}
                 </div>
+              )}
+                </>
               )}
             </>
           )}

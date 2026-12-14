@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { SegmentedControl } from './components/AppleControls';
 import { BikeReviewsSection } from './components/BikeReviewsSection';
-import { BookingsAdminModal } from './components/BookingsAdminModal';
+import { AdminSectionTab, BookingsAdminModal } from './components/BookingsAdminModal';
 import { formatDateSpanish } from './components/DateRangeCalendar';
 import { EventsModal } from './components/EventsModal';
 import {
@@ -30,6 +30,7 @@ import {
   WhatsAppOfficialIcon,
 } from './components/HarleyLogo';
 import { LegalModal } from './components/LegalModal';
+import { LiveHeatmapOverlay } from './components/LiveHeatmapOverlay';
 import { LuggageShippingModal } from './components/LuggageShippingModal';
 import { MotorcycleDetailModal } from './components/MotorcycleDetailModal';
 import { RentalModal } from './components/RentalModal';
@@ -51,7 +52,9 @@ import {
   toIsoDateLocal,
 } from './data/catalog';
 import {
+  AnalyticsDeviceType,
   EventBooking,
+  HeatmapClickPoint,
   HotelProvince,
   LuggageShipmentBooking,
   LuggageShippingDetails,
@@ -59,6 +62,7 @@ import {
   Province,
   RentalBooking,
 } from './types';
+import { useSiteAnalytics } from './utils/analyticsTracker';
 
 type ProvinceFilter = 'Todas' | Province;
 
@@ -101,8 +105,22 @@ export default function App() {
       window.location.hash.toLowerCase() === '#gestion'
     );
   });
+  const [adminSectionTab, setAdminSectionTab] = useState<AdminSectionTab>('bookings');
+  const [liveHeatmap, setLiveHeatmap] = useState<{
+    open: boolean;
+    deviceFilter: 'all' | AnalyticsDeviceType;
+    points: HeatmapClickPoint[];
+  }>({
+    open: false,
+    deviceFilter: 'all',
+    points: [],
+  });
   const [heroSlideIndex, setHeroSlideIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
+
+  useSiteAnalytics({
+    pauseClickCapture: adminBookingsOpen || liveHeatmap.open,
+  });
 
   useEffect(() => {
     const syncPrivateRoute = () => {
@@ -442,7 +460,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FDF7E5] text-[#141413]">
+    <div className="relative min-h-screen bg-[#FDF7E5] text-[#141413]">
       {/* Top Bar: 3-zone contract */}
       <header className="sticky top-0 z-40 bg-[#FDF7E5] border-b border-black/8">
         <div className="max-w-7xl mx-auto px-6 min-h-[68px] py-2 flex items-center justify-between gap-6">
@@ -1765,6 +1783,12 @@ export default function App() {
 
       <BookingsAdminModal
         isOpen={adminBookingsOpen}
+        activeSection={adminSectionTab}
+        onChangeSection={setAdminSectionTab}
+        onLaunchLiveHeatmap={(deviceFilter, points) => {
+          setAdminBookingsOpen(false);
+          setLiveHeatmap({ open: true, deviceFilter, points });
+        }}
         onClose={() => {
           setAdminBookingsOpen(false);
           if (
@@ -1774,6 +1798,20 @@ export default function App() {
           ) {
             window.history.replaceState(null, '', '/');
           }
+        }}
+      />
+
+      <LiveHeatmapOverlay
+        isOpen={liveHeatmap.open}
+        points={liveHeatmap.points}
+        initialDeviceFilter={liveHeatmap.deviceFilter}
+        onBackToPanel={() => {
+          setLiveHeatmap((prev) => ({ ...prev, open: false }));
+          setAdminSectionTab('heatmap');
+          setAdminBookingsOpen(true);
+        }}
+        onCloseAll={() => {
+          setLiveHeatmap((prev) => ({ ...prev, open: false }));
         }}
       />
 

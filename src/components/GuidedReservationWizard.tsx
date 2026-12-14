@@ -564,7 +564,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
   };
 
   return (
-    <div className="p-3 sm:p-4 space-y-3 bg-[#F3EFE6]">
+    <div data-guided-wizard="true" className="p-3 sm:p-4 space-y-3 bg-[#F3EFE6]">
       {/* Compact Motorcycle Selector + Guided Step Progress Bar */}
       <div className="rounded-xl bg-white border border-black/12 p-3 space-y-2.5 shadow-[0_6px_20px_-8px_rgba(20,20,19,0.14),0_2px_6px_rgba(20,20,19,0.05)]">
         <div className="flex flex-wrap items-center justify-between gap-2">

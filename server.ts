@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express from 'express';
@@ -68,10 +69,63 @@ interface StoredReview {
   photos?: StoredPhoto[];
 }
 
+type AnalyticsDeviceType = 'desktop' | 'mobile' | 'tablet';
+
+interface StoredVisit {
+  id: string;
+  sessionId: string;
+  visitedAt: string;
+  countryCode: string;
+  countryName: string;
+  region: string;
+  city: string;
+  lat?: number;
+  lon?: number;
+  ipHash: string;
+  ipMasked: string;
+  isOwner: boolean;
+  isLocalPreview?: boolean;
+  deviceType: AnalyticsDeviceType;
+  viewportW: number;
+  viewportH: number;
+  source: string;
+  entryPath: string;
+  maxScrollPct: number;
+  durationSec: number;
+  clicksCount: number;
+}
+
+interface StoredHeatmapClick {
+  id: string;
+  sessionId: string;
+  clickedAt: string;
+  xPct: number;
+  yPct: number;
+  sectionId: string;
+  elementLabel: string;
+  deviceType: AnalyticsDeviceType;
+  isOwner?: boolean;
+}
+
+interface StoredOwnerIp {
+  ipHash: string;
+  ipMasked: string;
+  label: string;
+  addedAt: string;
+}
+
+interface StoredAnalyticsStore {
+  ipSalt?: string;
+  ownerIps: StoredOwnerIp[];
+  visits: StoredVisit[];
+  clicks: StoredHeatmapClick[];
+}
+
 const PORT = Number(process.env.PORT || 3000);
 const SECURE_STORE_DIR = path.resolve(process.cwd(), '.reservas-seguras');
 const BOOKINGS_FILE = path.resolve(SECURE_STORE_DIR, 'bookings.json');
 const REVIEWS_FILE = path.resolve(SECURE_STORE_DIR, 'reviews.json');
+const ANALYTICS_FILE = path.resolve(SECURE_STORE_DIR, 'analytics.json');
 const ADMIN_FILE = path.resolve(SECURE_STORE_DIR, 'admin.json');
 const SESSION_SECRET =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -133,6 +187,23 @@ const INITIAL_REVIEWS: StoredReview[] = [
   },
 ];
 
+const analyticsRateMap = new Map<string, { count: number; resetAt: number }>();
+
+const checkAnalyticsRateLimit = (req: Request): boolean => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = analyticsRateMap.get(ip);
+  if (!entry || entry.resetAt < now) {
+    analyticsRateMap.set(ip, { count: 1, resetAt: now + 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= 150) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+};
+
 const ensureSecureStore = (): void => {
   if (!fs.existsSync(SECURE_STORE_DIR)) {
     fs.mkdirSync(SECURE_STORE_DIR, { recursive: true, mode: 0o700 });
@@ -145,6 +216,25 @@ const ensureSecureStore = (): void => {
       encoding: 'utf8',
       mode: 0o600,
     });
+  }
+  if (!fs.existsSync(ANALYTICS_FILE)) {
+    fs.writeFileSync(
+      ANALYTICS_FILE,
+      JSON.stringify(
+        {
+          ipSalt: crypto.randomBytes(16).toString('hex'),
+          ownerIps: [],
+          visits: [],
+          clicks: [],
+        },
+        null,
+        2
+      ),
+      {
+        encoding: 'utf8',
+        mode: 0o600,
+      }
+    );
   }
 };
 
@@ -187,6 +277,430 @@ const readReviews = (): StoredReview[] => {
   } catch {
     return [];
   }
+};
+
+const readAnalytics = (): StoredAnalyticsStore => {
+  ensureSecureStore();
+  try {
+    const raw = fs.readFileSync(ANALYTICS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredAnalyticsStore>;
+    const ipSalt =
+      typeof parsed.ipSalt === 'string' && parsed.ipSalt.length >= 16
+        ? parsed.ipSalt
+        : crypto.randomBytes(16).toString('hex');
+    const ownerIps = Array.isArray(parsed.ownerIps) ? (parsed.ownerIps as StoredOwnerIp[]) : [];
+    const ownerHashSet = new Set(ownerIps.map((o) => o.ipHash));
+    const visits = Array.isArray(parsed.visits)
+      ? (parsed.visits as StoredVisit[]).map((v) => ({
+          ...v,
+          ipHash: v.ipHash || 'legacy',
+          ipMasked: v.ipMasked || 'Sin IP',
+          isOwner: Boolean(v.isOwner || (v.ipHash && ownerHashSet.has(v.ipHash))),
+        }))
+      : [];
+    const ownerSessionSet = new Set(visits.filter((v) => v.isOwner).map((v) => v.sessionId));
+    const clicks = Array.isArray(parsed.clicks)
+      ? (parsed.clicks as StoredHeatmapClick[]).map((c) => ({
+          ...c,
+          isOwner: Boolean(c.isOwner || ownerSessionSet.has(c.sessionId)),
+        }))
+      : [];
+    return { ipSalt, ownerIps, visits, clicks };
+  } catch {
+    return {
+      ipSalt: crypto.randomBytes(16).toString('hex'),
+      ownerIps: [],
+      visits: [],
+      clicks: [],
+    };
+  }
+};
+
+const COUNTRY_NAMES_ES: Record<string, string> = {
+  ES: 'España',
+  GB: 'Reino Unido',
+  UK: 'Reino Unido',
+  FR: 'Francia',
+  DE: 'Alemania',
+  NL: 'Países Bajos',
+  BE: 'Bélgica',
+  PT: 'Portugal',
+  IT: 'Italia',
+  CH: 'Suiza',
+  US: 'Estados Unidos',
+  IE: 'Irlanda',
+  SE: 'Suecia',
+  NO: 'Noruega',
+  DK: 'Dinamarca',
+  PL: 'Polonia',
+  AT: 'Austria',
+  AR: 'Argentina',
+  MX: 'México',
+  CO: 'Colombia',
+};
+
+const TIMEZONE_TO_COUNTRY: Record<string, { code: string; regionHint: string }> = {
+  'Europe/Madrid': { code: 'ES', regionHint: 'España (Península)' },
+  'Atlantic/Canary': { code: 'ES', regionHint: 'Canarias' },
+  'Europe/London': { code: 'GB', regionHint: 'Reino Unido' },
+  'Europe/Paris': { code: 'FR', regionHint: 'Francia' },
+  'Europe/Berlin': { code: 'DE', regionHint: 'Alemania' },
+  'Europe/Amsterdam': { code: 'NL', regionHint: 'Países Bajos' },
+  'Europe/Brussels': { code: 'BE', regionHint: 'Bélgica' },
+  'Europe/Lisbon': { code: 'PT', regionHint: 'Portugal' },
+  'Europe/Rome': { code: 'IT', regionHint: 'Italia' },
+  'Europe/Zurich': { code: 'CH', regionHint: 'Suiza' },
+  'Europe/Dublin': { code: 'IE', regionHint: 'Irlanda' },
+};
+
+const SECTION_LABELS_ES: Record<string, string> = {
+  header: 'Cabecera y Menú',
+  hero: 'Portada / Hero',
+  'harley-883-iron': 'Motocicletas y Reseñas',
+  escapadas: 'Escapadas y Hoteles',
+  eventos: 'Eventos y Sesiones',
+  colaboradores: 'Colaboradores Oficiales',
+  footer: 'Pie de página y Legal',
+  'modal-reserva': 'Configurador / Calendario',
+  'reserva-guiada': 'Reserva Guiada',
+  whatsapp: 'Contacto WhatsApp',
+};
+
+const readHeaderStr = (req: Request, names: string[]): string => {
+  for (const name of names) {
+    const val = req.headers[name];
+    if (typeof val === 'string' && val.trim() && val.trim().toUpperCase() !== 'ZZ') {
+      return val.trim();
+    }
+  }
+  return '';
+};
+
+const normalizeIp = (raw: string): string => {
+  let clean = raw.trim();
+  if (!clean) return '';
+  if (clean.startsWith('::ffff:')) clean = clean.slice(7);
+  // Strip IPv4 port if present
+  const ipv4Port = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(clean);
+  if (ipv4Port) clean = ipv4Port[1];
+  const zoneIdx = clean.indexOf('%');
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+  return clean;
+};
+
+const isPublicIp = (ip: string): boolean => {
+  const version = net.isIP(ip);
+  if (version === 4) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+      return false;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (version === 6) {
+    const low = ip.toLowerCase();
+    if (low === '::' || low === '::1') return false;
+    if (low.startsWith('fc') || low.startsWith('fd')) return false;
+    if (low.startsWith('fe8') || low.startsWith('fe9') || low.startsWith('fea') || low.startsWith('feb')) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+};
+
+const extractClientIp = (req: Request): string => {
+  const cfIp = readHeaderStr(req, ['cf-connecting-ip', 'true-client-ip']);
+  if (cfIp) {
+    const n = normalizeIp(cfIp);
+    if (net.isIP(n)) return n;
+  }
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    const candidates = xff.split(',').map((part) => normalizeIp(part));
+    const publicFirst = candidates.find((c) => isPublicIp(c));
+    if (publicFirst) return publicFirst;
+    const validFirst = candidates.find((c) => net.isIP(c) !== 0);
+    if (validFirst) return validFirst;
+  }
+  const xReal = readHeaderStr(req, ['x-real-ip']);
+  if (xReal) {
+    const n = normalizeIp(xReal);
+    if (net.isIP(n)) return n;
+  }
+  const fallback = normalizeIp(req.ip || req.socket.remoteAddress || '');
+  return net.isIP(fallback) ? fallback : 'local';
+};
+
+const maskIp = (ip: string): string => {
+  if (!ip || ip === 'local' || !isPublicIp(ip)) return 'Conexión local / Preview';
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.');
+    return `${parts[0]}.${parts[1]}.${parts[2]}.***`;
+  }
+  const parts = ip.split(':').filter(Boolean);
+  return `${parts.slice(0, 3).join(':')}:****`;
+};
+
+const hashIp = (ip: string, ipSalt: string): string =>
+  crypto.createHmac('sha256', ipSalt).update(ip || 'local').digest('hex').slice(0, 16);
+
+interface ResolvedGeoResult {
+  countryCode: string;
+  countryName: string;
+  region: string;
+  city: string;
+  lat?: number;
+  lon?: number;
+  isLocalPreview?: boolean;
+}
+
+const ipGeoCache = new Map<string, { data: ResolvedGeoResult; expiresAt: number }>();
+
+const lookupPublicIpGeo = async (ip: string): Promise<ResolvedGeoResult | null> => {
+  if (!isPublicIp(ip)) return null;
+  const cached = ipGeoCache.get(ip);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  // Try ipwho.is first (strict validated public IP, 2.2s timeout, zero user-supplied URL)
+  try {
+    const resp = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
+      signal: AbortSignal.timeout(2200),
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const json = (await resp.json()) as {
+        success?: boolean;
+        country_code?: string;
+        country?: string;
+        region?: string;
+        city?: string;
+        latitude?: number;
+        longitude?: number;
+      };
+      if (json.success && json.country_code) {
+        const code = String(json.country_code).toUpperCase().slice(0, 2);
+        const result: ResolvedGeoResult = {
+          countryCode: code,
+          countryName: COUNTRY_NAMES_ES[code] || String(json.country || code).slice(0, 48),
+          region: String(json.region || '').slice(0, 60) || (COUNTRY_NAMES_ES[code] || code),
+          city: String(json.city || '').slice(0, 60),
+          lat: typeof json.latitude === 'number' && Number.isFinite(json.latitude) ? Math.round(json.latitude * 1000) / 1000 : undefined,
+          lon: typeof json.longitude === 'number' && Number.isFinite(json.longitude) ? Math.round(json.longitude * 1000) / 1000 : undefined,
+        };
+        if (ipGeoCache.size > 2000) ipGeoCache.clear();
+        ipGeoCache.set(ip, { data: result, expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
+        return result;
+      }
+    }
+  } catch {
+    // Fallback to ipapi.co
+  }
+
+  try {
+    const resp2 = await fetch(`https://ipapi.co/${encodeURIComponent(ip)}/json/`, {
+      signal: AbortSignal.timeout(2200),
+      headers: { Accept: 'application/json', 'User-Agent': 'HarleyExperiences/1.0' },
+    });
+    if (resp2.ok) {
+      const json2 = (await resp2.json()) as {
+        error?: boolean;
+        country_code?: string;
+        country_name?: string;
+        region?: string;
+        city?: string;
+        latitude?: number;
+        longitude?: number;
+      };
+      if (!json2.error && json2.country_code) {
+        const code = String(json2.country_code).toUpperCase().slice(0, 2);
+        const result: ResolvedGeoResult = {
+          countryCode: code,
+          countryName: COUNTRY_NAMES_ES[code] || String(json2.country_name || code).slice(0, 48),
+          region: String(json2.region || '').slice(0, 60) || (COUNTRY_NAMES_ES[code] || code),
+          city: String(json2.city || '').slice(0, 60),
+          lat: typeof json2.latitude === 'number' && Number.isFinite(json2.latitude) ? Math.round(json2.latitude * 1000) / 1000 : undefined,
+          lon: typeof json2.longitude === 'number' && Number.isFinite(json2.longitude) ? Math.round(json2.longitude * 1000) / 1000 : undefined,
+        };
+        if (ipGeoCache.size > 2000) ipGeoCache.clear();
+        ipGeoCache.set(ip, { data: result, expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
+        return result;
+      }
+    }
+  } catch {
+    // Fallback gracefully below
+  }
+
+  return null;
+};
+
+const resolveVisitorGeoAsync = async (
+  req: Request,
+  clientIp: string,
+  timezoneRaw: string,
+  localeRaw: string
+): Promise<ResolvedGeoResult> => {
+  const headerCountry = readHeaderStr(req, [
+    'cf-ipcountry',
+    'x-vercel-ip-country',
+    'x-appengine-country',
+    'fly-client-country',
+    'x-country-code',
+  ]).toUpperCase();
+  const headerRegion = readHeaderStr(req, [
+    'x-appengine-region',
+    'x-vercel-ip-country-region',
+    'cf-region',
+  ]);
+  const headerCity = readHeaderStr(req, [
+    'x-appengine-city',
+    'x-vercel-ip-city',
+    'cf-ipcity',
+    'x-geo-city',
+  ]);
+  const headerLatLon = readHeaderStr(req, ['x-appengine-citylatlong']);
+  let headerLat: number | undefined;
+  let headerLon: number | undefined;
+  if (headerLatLon && headerLatLon.includes(',')) {
+    const [la, lo] = headerLatLon.split(',').map(Number);
+    if (Number.isFinite(la) && Number.isFinite(lo)) {
+      headerLat = la;
+      headerLon = lo;
+    }
+  }
+
+  // Prefer real public IP lookup when proxy headers lack full city/coords
+  if (isPublicIp(clientIp) && (!headerCity || headerLat === undefined)) {
+    const ipResult = await lookupPublicIpGeo(clientIp);
+    if (ipResult) {
+      return {
+        ...ipResult,
+        city: headerCity ? decodeURIComponent(headerCity).slice(0, 60) : ipResult.city,
+        region: headerRegion ? decodeURIComponent(headerRegion).slice(0, 60) : ipResult.region,
+      };
+    }
+  }
+
+  let countryCode = /^[A-Z]{2}$/.test(headerCountry) ? headerCountry : '';
+  let region = headerRegion ? decodeURIComponent(headerRegion).slice(0, 60) : '';
+  const city = headerCity ? decodeURIComponent(headerCity).slice(0, 60) : '';
+
+  if (countryCode && (city || headerLat !== undefined)) {
+    return {
+      countryCode,
+      countryName: COUNTRY_NAMES_ES[countryCode] || countryCode,
+      region: region || COUNTRY_NAMES_ES[countryCode] || countryCode,
+      city,
+      lat: headerLat,
+      lon: headerLon,
+    };
+  }
+
+  const localPreview = !isPublicIp(clientIp);
+  if (!countryCode && timezoneRaw && TIMEZONE_TO_COUNTRY[timezoneRaw]) {
+    const mapped = TIMEZONE_TO_COUNTRY[timezoneRaw];
+    countryCode = mapped.code;
+    if (!region) region = mapped.regionHint;
+  }
+
+  if (!countryCode && localeRaw) {
+    const localeMatch = /[-_]([A-Z]{2})$/i.exec(localeRaw.trim());
+    if (localeMatch) {
+      countryCode = localeMatch[1].toUpperCase();
+    } else if (/^es\b/i.test(localeRaw.trim())) {
+      countryCode = 'ES';
+    }
+  }
+
+  if (!countryCode) countryCode = 'ES';
+  const countryName = COUNTRY_NAMES_ES[countryCode] || countryCode;
+
+  return {
+    countryCode,
+    countryName,
+    region: localPreview ? 'Conexión local / Preview' : region || countryName,
+    city: localPreview ? 'Vista previa local' : city,
+    isLocalPreview: localPreview,
+  };
+};
+
+const registerOwnerIpInStore = (
+  ip: string,
+  label: string,
+  extraSessionId?: string
+): { ipHash: string; ipMasked: string } => {
+  const store = readAnalytics();
+  const ipSalt = store.ipSalt || crypto.randomBytes(16).toString('hex');
+  const ipHash = hashIp(ip, ipSalt);
+  const ipMasked = maskIp(ip);
+
+  const exists = store.ownerIps.some((o) => o.ipHash === ipHash);
+  const nextOwnerIps = exists
+    ? store.ownerIps.map((o) =>
+        o.ipHash === ipHash && label ? { ...o, label: label.slice(0, 40) } : o
+      )
+    : [
+        {
+          ipHash,
+          ipMasked,
+          label: (label || 'Tu equipo (Admin)').slice(0, 40),
+          addedAt: new Date().toISOString(),
+        },
+        ...store.ownerIps,
+      ].slice(0, 30);
+
+  const ownerHashSet = new Set(nextOwnerIps.map((o) => o.ipHash));
+  const nextVisits = store.visits.map((v) => {
+    const isSessionMatch = Boolean(extraSessionId && v.sessionId === extraSessionId);
+    const match = ownerHashSet.has(v.ipHash) || isSessionMatch;
+    if (!match) return v;
+    const shouldBackfillIp = !v.ipHash || v.ipHash === 'legacy' || v.ipMasked === 'Sin IP';
+    return {
+      ...v,
+      ipHash: shouldBackfillIp ? ipHash : v.ipHash,
+      ipMasked: shouldBackfillIp ? ipMasked : v.ipMasked,
+      isOwner: true,
+    };
+  });
+  const ownerSessionSet = new Set(nextVisits.filter((v) => v.isOwner).map((v) => v.sessionId));
+  const nextClicks = store.clicks.map((c) =>
+    ownerSessionSet.has(c.sessionId) ? { ...c, isOwner: true } : c
+  );
+
+  atomicWriteJson(ANALYTICS_FILE, {
+    ipSalt,
+    ownerIps: nextOwnerIps,
+    visits: nextVisits,
+    clicks: nextClicks,
+  });
+
+  return { ipHash, ipMasked };
+};
+
+const normalizeSource = (referrerRaw: string, utmSourceRaw: string): string => {
+  const utm = utmSourceRaw.toLowerCase();
+  const ref = referrerRaw.toLowerCase();
+  const combined = `${utm} ${ref}`;
+  if (!combined.trim()) return 'Directo';
+  if (combined.includes('google.')) return 'Google';
+  if (combined.includes('instagram')) return 'Instagram';
+  if (combined.includes('whatsapp') || combined.includes('wa.me')) return 'WhatsApp';
+  if (combined.includes('facebook') || combined.includes('fb.')) return 'Facebook';
+  if (combined.includes('tiktok')) return 'TikTok';
+  if (combined.includes('bing.') || combined.includes('yahoo.')) return 'Buscadores';
+  if (combined.includes('render.com') || combined.includes('ai.studio') || combined.includes('localhost')) {
+    return 'Directo';
+  }
+  return 'Enlaces externos';
 };
 
 const readAdminCreds = (): AdminCredentialFile | null => {
@@ -439,6 +953,7 @@ const sendReservationEmail = async (
 async function startServer(): Promise<void> {
   ensureSecureStore();
   const app = express();
+  app.set('trust proxy', true);
   app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/payment-config', (_req: Request, res: Response) => {
@@ -497,6 +1012,9 @@ async function startServer(): Promise<void> {
       hash,
       claimedAt: new Date().toISOString(),
     });
+    const clientIp = extractClientIp(req);
+    const rawSid = cleanStr(req.body?.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
+    registerOwnerIpInStore(clientIp, 'Tu equipo (Admin)', rawSid.length >= 6 ? rawSid : undefined);
     const token = createSessionToken();
     res.status(201).json({ token });
   });
@@ -513,6 +1031,9 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Código de acceso incorrecto.' });
       return;
     }
+    const clientIp = extractClientIp(req);
+    const rawSid = cleanStr(req.body?.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
+    registerOwnerIpInStore(clientIp, 'Tu equipo (Admin)', rawSid.length >= 6 ? rawSid : undefined);
     const token = createSessionToken();
     res.json({ token });
   });
@@ -871,6 +1392,553 @@ async function startServer(): Promise<void> {
       return;
     }
     atomicWriteJson(REVIEWS_FILE, next);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/analytics/visit', async (req: Request, res: Response) => {
+    if (!checkAnalyticsRateLimit(req)) {
+      res.status(429).json({ ok: false });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Datos inválidos' });
+      return;
+    }
+
+    const sessionId = cleanStr(body.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
+    if (!sessionId || sessionId.length < 6) {
+      res.status(400).json({ error: 'Sesión no válida' });
+      return;
+    }
+
+    const deviceRaw = cleanStr(body.deviceType, 20);
+    const deviceType: AnalyticsDeviceType =
+      deviceRaw === 'mobile' || deviceRaw === 'tablet' ? deviceRaw : 'desktop';
+    const viewportW = Math.max(240, Math.min(4096, Math.round(Number(body.viewportW) || 1280)));
+    const viewportH = Math.max(320, Math.min(4096, Math.round(Number(body.viewportH) || 720)));
+    const timezone = cleanStr(body.timezone, 64);
+    const locale = cleanStr(body.locale, 32);
+    const referrer = cleanStr(body.referrer, 240);
+    const utmSource = cleanStr(body.utmSource, 60);
+    const entryPath = cleanStr(body.entryPath, 120) || '/';
+
+    const clientIp = extractClientIp(req);
+    const initialStore = readAnalytics();
+    const existing = initialStore.visits.find((v) => v.sessionId === sessionId);
+    const needsUpgrade = Boolean(
+      existing &&
+        (!existing.ipHash ||
+          existing.ipHash === 'legacy' ||
+          existing.ipMasked === 'Sin IP' ||
+          existing.lat === undefined)
+    );
+    if (existing && !needsUpgrade) {
+      res.status(200).json({ ok: true, id: existing.id, existing: true });
+      return;
+    }
+
+    const geo = await resolveVisitorGeoAsync(req, clientIp, timezone, locale);
+    const store = readAnalytics();
+    const ipSalt = store.ipSalt || crypto.randomBytes(16).toString('hex');
+    const ipHash = hashIp(clientIp, ipSalt);
+    const ipMasked = maskIp(clientIp);
+    const isOwner = Boolean(
+      existing?.isOwner || store.ownerIps.some((o) => o.ipHash === ipHash)
+    );
+
+    if (existing) {
+      const upgradedVisits = store.visits.map((v) =>
+        v.sessionId === sessionId
+          ? {
+              ...v,
+              countryCode: geo.countryCode,
+              countryName: geo.countryName,
+              region: geo.region,
+              city: geo.city,
+              lat: geo.lat,
+              lon: geo.lon,
+              ipHash,
+              ipMasked,
+              isOwner,
+              isLocalPreview: geo.isLocalPreview,
+            }
+          : v
+      );
+      const upgradedClicks = isOwner
+        ? store.clicks.map((c) => (c.sessionId === sessionId ? { ...c, isOwner: true } : c))
+        : store.clicks;
+      atomicWriteJson(ANALYTICS_FILE, {
+        ipSalt,
+        ownerIps: store.ownerIps,
+        visits: upgradedVisits,
+        clicks: upgradedClicks,
+      });
+      res.status(200).json({ ok: true, id: existing.id, upgraded: true });
+      return;
+    }
+
+    const visit: StoredVisit = {
+      id: `VIS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      sessionId,
+      visitedAt: new Date().toISOString(),
+      countryCode: geo.countryCode,
+      countryName: geo.countryName,
+      region: geo.region,
+      city: geo.city,
+      lat: geo.lat,
+      lon: geo.lon,
+      ipHash,
+      ipMasked,
+      isOwner,
+      isLocalPreview: geo.isLocalPreview,
+      deviceType,
+      viewportW,
+      viewportH,
+      source: normalizeSource(referrer, utmSource),
+      entryPath,
+      maxScrollPct: 0,
+      durationSec: 0,
+      clicksCount: 0,
+    };
+
+    const nextVisits = [visit, ...store.visits].slice(0, 1500);
+    atomicWriteJson(ANALYTICS_FILE, {
+      ipSalt,
+      ownerIps: store.ownerIps,
+      visits: nextVisits,
+      clicks: store.clicks,
+    });
+
+    res.status(201).json({ ok: true, id: visit.id });
+  });
+
+  app.post('/api/analytics/click', (req: Request, res: Response) => {
+    if (!checkAnalyticsRateLimit(req)) {
+      res.status(429).json({ ok: false });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Datos inválidos' });
+      return;
+    }
+
+    const sessionId = cleanStr(body.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
+    if (!sessionId || sessionId.length < 6) {
+      res.status(400).json({ error: 'Sesión no válida' });
+      return;
+    }
+
+    const xPctRaw = Number(body.xPct);
+    const yPctRaw = Number(body.yPct);
+    if (!Number.isFinite(xPctRaw) || !Number.isFinite(yPctRaw)) {
+      res.status(400).json({ error: 'Coordenadas no válidas' });
+      return;
+    }
+
+    const xPct = Math.round(Math.max(0, Math.min(100, xPctRaw)) * 100) / 100;
+    const yPct = Math.round(Math.max(0, Math.min(100, yPctRaw)) * 100) / 100;
+    const sectionId = cleanStr(body.sectionId, 40) || 'hero';
+    const elementLabel = cleanStr(body.elementLabel, 80) || 'Zona de página';
+    const deviceRaw = cleanStr(body.deviceType, 20);
+    const deviceType: AnalyticsDeviceType =
+      deviceRaw === 'mobile' || deviceRaw === 'tablet' ? deviceRaw : 'desktop';
+
+    const store = readAnalytics();
+    const ipSalt = store.ipSalt || crypto.randomBytes(16).toString('hex');
+    const clientIp = extractClientIp(req);
+    const ipHash = hashIp(clientIp, ipSalt);
+    const matchingVisit = store.visits.find((v) => v.sessionId === sessionId);
+    const isOwner = Boolean(
+      matchingVisit?.isOwner || store.ownerIps.some((o) => o.ipHash === ipHash)
+    );
+
+    const click: StoredHeatmapClick = {
+      id: `CLK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      sessionId,
+      clickedAt: new Date().toISOString(),
+      xPct,
+      yPct,
+      sectionId,
+      elementLabel,
+      deviceType,
+      isOwner,
+    };
+
+    const nextClicks = [click, ...store.clicks].slice(0, 4500);
+    const nextVisits = store.visits.map((v) =>
+      v.sessionId === sessionId ? { ...v, clicksCount: (v.clicksCount || 0) + 1 } : v
+    );
+
+    atomicWriteJson(ANALYTICS_FILE, {
+      ipSalt,
+      ownerIps: store.ownerIps,
+      visits: nextVisits,
+      clicks: nextClicks,
+    });
+
+    res.status(201).json({ ok: true });
+  });
+
+  app.post(
+    '/api/analytics/engagement',
+    express.text({ type: 'text/plain', limit: '4kb' }),
+    (req: Request, res: Response) => {
+      if (!checkAnalyticsRateLimit(req)) {
+        res.status(429).json({ ok: false });
+        return;
+      }
+
+      let payload: Record<string, unknown> | undefined;
+      if (typeof req.body === 'string') {
+        try {
+          payload = JSON.parse(req.body) as Record<string, unknown>;
+        } catch {
+          payload = undefined;
+        }
+      } else if (req.body && typeof req.body === 'object') {
+        payload = req.body as Record<string, unknown>;
+      }
+
+      if (!payload) {
+        res.status(400).json({ ok: false });
+        return;
+      }
+
+      const sessionId = cleanStr(payload.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
+      if (!sessionId || sessionId.length < 6) {
+        res.status(400).json({ ok: false });
+        return;
+      }
+
+      const maxScrollPct = Math.round(
+        Math.max(0, Math.min(100, Number(payload.maxScrollPct) || 0))
+      );
+      const durationSec = Math.round(
+        Math.max(0, Math.min(3600, Number(payload.durationSec) || 0))
+      );
+
+      const store = readAnalytics();
+      let changed = false;
+      const nextVisits = store.visits.map((v) => {
+        if (v.sessionId !== sessionId) return v;
+        changed = true;
+        return {
+          ...v,
+          maxScrollPct: Math.max(v.maxScrollPct || 0, maxScrollPct),
+          durationSec: Math.max(v.durationSec || 0, durationSec),
+        };
+      });
+
+      if (changed) {
+        atomicWriteJson(ANALYTICS_FILE, {
+          ipSalt: store.ipSalt,
+          ownerIps: store.ownerIps,
+          visits: nextVisits,
+          clicks: store.clicks,
+        });
+      }
+      res.status(200).json({ ok: true });
+    }
+  );
+
+  app.post('/api/analytics/owner-ip', requireAdminAuth, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Datos inválidos' });
+      return;
+    }
+    const action = cleanStr(body.action, 20) === 'remove' ? 'remove' : 'add';
+    const useCurrent = Boolean(body.useCurrent);
+    const label = cleanStr(body.label, 40) || 'Tu equipo';
+
+    const store = readAnalytics();
+    const ipSalt = store.ipSalt || crypto.randomBytes(16).toString('hex');
+    const clientIp = extractClientIp(req);
+    const currentHash = hashIp(clientIp, ipSalt);
+    const targetHash = useCurrent
+      ? currentHash
+      : cleanStr(body.ipHash, 64).replace(/[^A-Za-z0-9]/g, '');
+    const targetMasked = useCurrent
+      ? maskIp(clientIp)
+      : cleanStr(body.ipMasked, 64) || 'Equipo marcado';
+
+    if (!targetHash) {
+      res.status(400).json({ error: 'Identificador de IP no válido.' });
+      return;
+    }
+
+    let nextOwnerIps: StoredOwnerIp[];
+    if (action === 'remove') {
+      nextOwnerIps = store.ownerIps.filter((o) => o.ipHash !== targetHash);
+    } else {
+      const exists = store.ownerIps.some((o) => o.ipHash === targetHash);
+      nextOwnerIps = exists
+        ? store.ownerIps.map((o) => (o.ipHash === targetHash ? { ...o, label } : o))
+        : [
+            {
+              ipHash: targetHash,
+              ipMasked: targetMasked,
+              label,
+              addedAt: new Date().toISOString(),
+            },
+            ...store.ownerIps,
+          ].slice(0, 30);
+    }
+
+    const ownerHashSet = new Set(nextOwnerIps.map((o) => o.ipHash));
+    const nextVisits = store.visits.map((v) => ({
+      ...v,
+      isOwner: ownerHashSet.has(v.ipHash),
+    }));
+    const ownerSessionSet = new Set(nextVisits.filter((v) => v.isOwner).map((v) => v.sessionId));
+    const nextClicks = store.clicks.map((c) => ({
+      ...c,
+      isOwner: ownerSessionSet.has(c.sessionId),
+    }));
+
+    atomicWriteJson(ANALYTICS_FILE, {
+      ipSalt,
+      ownerIps: nextOwnerIps,
+      visits: nextVisits,
+      clicks: nextClicks,
+    });
+
+    res.json({ ok: true, ownerIps: nextOwnerIps });
+  });
+
+  app.get('/api/analytics/summary', requireAdminAuth, (req: Request, res: Response) => {
+    const store = readAnalytics();
+    const ipSalt = store.ipSalt || crypto.randomBytes(16).toString('hex');
+    const clientIp = extractClientIp(req);
+    const currentIpHash = hashIp(clientIp, ipSalt);
+    const currentIpMasked = maskIp(clientIp);
+    const currentIpIsOwner = store.ownerIps.some((o) => o.ipHash === currentIpHash);
+
+    const audienceRaw = cleanStr(req.query.audience, 20);
+    const audienceFilter: 'clients' | 'all' | 'owner' =
+      audienceRaw === 'all' || audienceRaw === 'owner' ? audienceRaw : 'clients';
+
+    const allVisits = store.visits;
+    const allClicks = store.clicks;
+    const totalAllVisits = allVisits.length;
+    const totalOwnerVisits = allVisits.filter((v) => v.isOwner).length;
+    const totalClientVisits = totalAllVisits - totalOwnerVisits;
+
+    const visits =
+      audienceFilter === 'clients'
+        ? allVisits.filter((v) => !v.isOwner)
+        : audienceFilter === 'owner'
+          ? allVisits.filter((v) => v.isOwner)
+          : allVisits;
+
+    const clicks =
+      audienceFilter === 'clients'
+        ? allClicks.filter((c) => !c.isOwner)
+        : audienceFilter === 'owner'
+          ? allClicks.filter((c) => c.isOwner)
+          : allClicks;
+
+    const now = new Date();
+    const todayPrefix = now.toISOString().slice(0, 10);
+    const sevenDaysAgoMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+
+    const totalVisits = visits.length;
+    const todayVisits = visits.filter((v) => v.visitedAt.startsWith(todayPrefix)).length;
+    const last7DaysVisits = visits.filter(
+      (v) => new Date(v.visitedAt).getTime() >= sevenDaysAgoMs
+    ).length;
+
+    const avgDurationSec =
+      totalVisits > 0
+        ? Math.round(visits.reduce((s, v) => s + (v.durationSec || 0), 0) / totalVisits)
+        : 0;
+    const avgScrollPct =
+      totalVisits > 0
+        ? Math.round(visits.reduce((s, v) => s + (v.maxScrollPct || 0), 0) / totalVisits)
+        : 0;
+
+    const deviceMap = new Map<AnalyticsDeviceType, number>([
+      ['mobile', 0],
+      ['desktop', 0],
+      ['tablet', 0],
+    ]);
+    const sourceMap = new Map<string, number>();
+    const geoMap = new Map<
+      string,
+      {
+        countryCode: string;
+        countryName: string;
+        region: string;
+        city: string;
+        lat?: number;
+        lon?: number;
+        count: number;
+        clientCount: number;
+        ownerCount: number;
+      }
+    >();
+
+    for (const v of visits) {
+      deviceMap.set(v.deviceType, (deviceMap.get(v.deviceType) || 0) + 1);
+      sourceMap.set(v.source, (sourceMap.get(v.source) || 0) + 1);
+      const geoKey = `${v.countryCode}|${v.region}|${v.city}`;
+      const prev = geoMap.get(geoKey);
+      if (prev) {
+        prev.count += 1;
+        if (v.isOwner) prev.ownerCount += 1;
+        else prev.clientCount += 1;
+        if (prev.lat === undefined && typeof v.lat === 'number') prev.lat = v.lat;
+        if (prev.lon === undefined && typeof v.lon === 'number') prev.lon = v.lon;
+      } else {
+        geoMap.set(geoKey, {
+          countryCode: v.countryCode,
+          countryName: v.countryName,
+          region: v.region,
+          city: v.city,
+          lat: v.lat,
+          lon: v.lon,
+          count: 1,
+          clientCount: v.isOwner ? 0 : 1,
+          ownerCount: v.isOwner ? 1 : 0,
+        });
+      }
+    }
+
+    const deviceLabels: Record<AnalyticsDeviceType, string> = {
+      mobile: 'Móvil',
+      desktop: 'Ordenador',
+      tablet: 'Tablet',
+    };
+
+    const deviceBreakdown = Array.from(deviceMap.entries())
+      .map(([deviceType, count]) => ({
+        deviceType,
+        label: deviceLabels[deviceType],
+        count,
+        pct: totalVisits > 0 ? Math.round((count / totalVisits) * 100) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const sourceBreakdown = Array.from(sourceMap.entries())
+      .map(([source, count]) => ({
+        source,
+        count,
+        pct: totalVisits > 0 ? Math.round((count / totalVisits) * 100) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const geoBreakdown = Array.from(geoMap.values())
+      .map((item) => ({
+        ...item,
+        pct: totalVisits > 0 ? Math.round((item.count / totalVisits) * 100) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const dailySeries: Array<{ date: string; label: string; visits: number; clicks: number }> = [];
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+      const iso = d.toISOString().slice(0, 10);
+      const label = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}`;
+      dailySeries.push({
+        date: iso,
+        label,
+        visits: visits.filter((v) => v.visitedAt.startsWith(iso)).length,
+        clicks: clicks.filter((c) => c.clickedAt.startsWith(iso)).length,
+      });
+    }
+
+    const totalClicks = clicks.length;
+    const sectionMap = new Map<string, number>();
+    const elementMap = new Map<string, { label: string; sectionId: string; clicks: number }>();
+
+    for (const c of clicks) {
+      sectionMap.set(c.sectionId, (sectionMap.get(c.sectionId) || 0) + 1);
+      const elKey = `${c.sectionId}|${c.elementLabel}`;
+      const existingEl = elementMap.get(elKey);
+      if (existingEl) {
+        existingEl.clicks += 1;
+      } else {
+        elementMap.set(elKey, {
+          label: c.elementLabel,
+          sectionId: c.sectionId,
+          clicks: 1,
+        });
+      }
+    }
+
+    const sectionBreakdown = Array.from(sectionMap.entries())
+      .map(([sectionId, count]) => ({
+        sectionId,
+        label: SECTION_LABELS_ES[sectionId] || sectionId,
+        clicks: count,
+        pct: totalClicks > 0 ? Math.round((count / totalClicks) * 100) : 0,
+      }))
+      .sort((a, b) => b.clicks - a.clicks);
+
+    const topElements = Array.from(elementMap.values())
+      .map((item) => ({
+        ...item,
+        pct: totalClicks > 0 ? Math.round((item.clicks / totalClicks) * 100) : 0,
+      }))
+      .sort((a, b) => b.clicks - a.clicks)
+      .slice(0, 14);
+
+    const scrollThresholds = [
+      { label: 'Portada (20%)', threshold: 20 },
+      { label: 'Motos y Reseñas (45%)', threshold: 45 },
+      { label: 'Escapadas y Hoteles (70%)', threshold: 70 },
+      { label: 'Eventos y Pie (90%+)', threshold: 90 },
+    ];
+    const scrollFunnel = scrollThresholds.map((step) => {
+      const count = visits.filter((v) => (v.maxScrollPct || 0) >= step.threshold).length;
+      return {
+        label: step.label,
+        threshold: step.threshold,
+        count,
+        pct: totalVisits > 0 ? Math.round((count / totalVisits) * 100) : 0,
+      };
+    });
+
+    res.json({
+      audienceFilter,
+      totalVisits,
+      totalAllVisits,
+      totalClientVisits,
+      totalOwnerVisits,
+      todayVisits,
+      last7DaysVisits,
+      totalClicks,
+      avgDurationSec,
+      avgScrollPct,
+      currentIpMasked,
+      currentIpHash,
+      currentIpIsOwner,
+      ownerIps: store.ownerIps,
+      deviceBreakdown,
+      sourceBreakdown,
+      geoBreakdown,
+      dailySeries,
+      sectionBreakdown,
+      topElements,
+      scrollFunnel,
+      recentVisits: visits.slice(0, 30),
+      heatmapPoints: clicks.slice(0, 1500),
+    });
+  });
+
+  app.delete('/api/analytics', requireAdminAuth, (_req: Request, res: Response) => {
+    const store = readAnalytics();
+    atomicWriteJson(ANALYTICS_FILE, {
+      ipSalt: store.ipSalt || crypto.randomBytes(16).toString('hex'),
+      ownerIps: store.ownerIps,
+      visits: [],
+      clicks: [],
+    });
     res.json({ ok: true });
   });
 
