@@ -224,7 +224,7 @@ export default function App() {
         imageClassName: 'object-[50%_70%]',
         fullFrame: false,
         alt: 'Harley-Davidson Iron 883 frente al mar y el skyline de Benidorm',
-        kicker: 'Harley-Davidson · 883 cc · Alicante · Disponible',
+        kicker: '',
         title: 'Iron 883 · Paseo Marítimo Benidorm',
         ctaLabel: '',
         bikeId: coverMotoId,
@@ -236,7 +236,7 @@ export default function App() {
         imageClassName: 'object-[50%_84%]',
         fullFrame: false,
         alt: 'Harley-Davidson Iron 883 entre campos de almendros y sierra de Alicante',
-        kicker: 'Harley-Davidson · 883 cc · Alicante · Disponible',
+        kicker: '',
         title: 'Iron 883 · Valle y Sierra de Alicante',
         ctaLabel: '',
         bikeId: coverMotoId,
@@ -248,7 +248,7 @@ export default function App() {
         imageClassName: 'object-[50%_84%]',
         fullFrame: false,
         alt: 'Harley-Davidson Iron 883 frente al mar y el horizonte de Benidorm al atardecer',
-        kicker: 'Harley-Davidson · 883 cc · Alicante · Disponible',
+        kicker: '',
         title: 'Iron 883 · Atardecer en Benidorm',
         ctaLabel: '',
         bikeId: coverMotoId,
@@ -260,7 +260,7 @@ export default function App() {
         imageClassName: 'object-[50%_84%]',
         fullFrame: false,
         alt: 'Harley-Davidson Iron 883 en puerto de montaña de Alicante',
-        kicker: 'Harley-Davidson · 883 cc · Alicante · Disponible',
+        kicker: '',
         title: 'Iron 883 · Puerto de Montaña en Alicante',
         ctaLabel: '',
         bikeId: coverMotoId,
@@ -396,6 +396,30 @@ export default function App() {
     document.getElementById('escapadas')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const scrollToProvinceHotels = (province: HotelProvince) => {
+    setHotelProvinceFilter(province);
+    window.setTimeout(() => {
+      const target =
+        document.getElementById('hoteles-listado') || document.getElementById('escapadas');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
+
+  const renderProvinceLink = (province: HotelProvince, darkSurface = false) => (
+    <button
+      type="button"
+      onClick={() => scrollToProvinceHotels(province)}
+      title={`Ver hoteles en ${province}`}
+      className={`inline font-semibold underline underline-offset-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 rounded-xs ${
+        darkSurface
+          ? 'text-[#E5B88B] hover:text-white decoration-[#E5B88B]/45 focus-visible:outline-[#E5B88B]'
+          : 'text-[#A8541D] hover:text-[#7C2D12] decoration-[#A8541D]/40 focus-visible:outline-[#A8541D]'
+      }`}
+    >
+      {province}
+    </button>
+  );
+
   const scrollToEventos = () => {
     document.getElementById('eventos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -527,30 +551,29 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-between space-y-8">
                 <div className="space-y-6">
-                  <div className="flex flex-wrap items-center gap-6">
-                    <HarleyBarAndShield className="w-44 h-30 sm:w-56 sm:h-36 shrink-0" />
-                    <div className="h-12 w-px bg-black/15" aria-hidden="true" />
-                    <p className="text-xs font-bold text-[#141413] leading-snug">
-                      Alicante · Valencia · Murcia · Granada · Almería · Albacete
-                      <span className="block text-[#A8541D] font-bold mt-0.5">
+                  <div className="flex items-center gap-4 sm:gap-5">
+                    <HarleyBarAndShield className="w-36 h-24 sm:w-52 sm:h-34 shrink-0" />
+                    <div className="border-l border-black/15 pl-4 sm:pl-5 py-1 min-w-0 flex-1">
+                      <p className="text-xs sm:text-sm font-bold text-[#141413] leading-snug">
                         Viajes en Moto, Eventos &amp; Colección Privada
-                      </span>
-                    </p>
+                      </p>
+                    </div>
                   </div>
 
                   <h1 className="font-serif font-semibold text-4xl sm:text-5xl lg:text-[3.65rem] leading-[1.04] tracking-tight text-[#141413]">
-                    El lujo de recorrer las carreteras{' '}
-                    <span className="italic font-medium text-[#A8541D]">
-                      sin equipaje ni prisas
-                    </span>
+                    El <span className="italic font-medium text-[#A8541D]">lujo</span> de recorrer
+                    las carreteras <span className="italic font-medium text-[#A8541D]">sin</span>{' '}
+                    equipaje <span className="italic font-medium text-[#A8541D]">ni</span> prisas
                   </h1>
 
                   <p className="text-base text-[#57534E] leading-relaxed max-w-xl">
-                    Disfruta de nuestra motocicleta Harley-Davidson Iron 883 custom de colección en
-                    Alicante, Valencia, Murcia, Granada, Almería y Albacete para escapadas a tu
-                    medida —con opción de equipamiento de seguridad y hotel con envío de equipaje— o
-                    resérvala con o sin conductor para bodas VIP, sesiones fotográficas, editoriales
-                    de moda y eventos de marca.
+                    Disfruta de nuestra motocicleta Harley-Davidson Iron 883 custom de colección en{' '}
+                    {renderProvinceLink('Alicante')}, {renderProvinceLink('Valencia')},{' '}
+                    {renderProvinceLink('Murcia')}, {renderProvinceLink('Granada')},{' '}
+                    {renderProvinceLink('Almería')} y {renderProvinceLink('Albacete')} para
+                    escapadas a tu medida —con opción de equipamiento de seguridad y hotel con envío
+                    de equipaje— o resérvala con o sin conductor para bodas VIP, sesiones
+                    fotográficas, editoriales de moda y eventos de marca.
                   </p>
                 </div>
 
@@ -683,9 +706,11 @@ export default function App() {
                   {activeHeroSlide && (
                     <div className="absolute bottom-0 inset-x-0 z-20 p-5 sm:p-6 flex items-end justify-between gap-4">
                       <div className="min-w-0">
-                        <p className="text-xs text-[#E5B88B] font-medium tabular-nums truncate">
-                          {activeHeroSlide.kicker}
-                        </p>
+                        {activeHeroSlide.kicker && (
+                          <p className="text-xs text-[#E5B88B] font-medium tabular-nums truncate">
+                            {activeHeroSlide.kicker}
+                          </p>
+                        )}
                         <p className="text-lg font-serif font-semibold text-[#FAF9F6] mt-0.5 truncate">
                           {activeHeroSlide.title}
                         </p>
@@ -788,8 +813,12 @@ export default function App() {
                 </div>
               ) : (
                 <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FAF9F6] border border-black/10 text-xs font-medium text-[#57534E] shrink-0 self-start md:self-auto">
-                  <MapPin className="w-3.5 h-3.5 text-[#A8541D]" />
-                  <span>Base operativa en Alicante · Rutas por Levante, Granada, Almería y Albacete</span>
+                  <MapPin className="w-3.5 h-3.5 text-[#A8541D] shrink-0" />
+                  <span>
+                    Base operativa en {renderProvinceLink('Alicante')} · Rutas por Levante,{' '}
+                    {renderProvinceLink('Granada')}, {renderProvinceLink('Almería')} y{' '}
+                    {renderProvinceLink('Albacete')}
+                  </span>
                 </div>
               )}
             </div>
@@ -1152,7 +1181,10 @@ export default function App() {
         {/* Section 2: Escapadas Integrales — Hoteles arriba + Servicios debajo (Warm Limestone) */}
         <section id="escapadas" className="py-24 bg-[#FDF7E5] border-b border-black/8">
           <div className="max-w-7xl mx-auto px-6 space-y-12">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div
+              id="hoteles-listado"
+              className="scroll-mt-24 flex flex-col lg:flex-row lg:items-end justify-between gap-6"
+            >
               <div className="max-w-2xl space-y-2">
                 <p className="text-xs text-[#A8541D] font-medium">
                   02. Escapada Llave en Mano
@@ -1161,9 +1193,11 @@ export default function App() {
                   Hoteles con encanto y viaje sin equipaje
                 </h2>
                 <p className="text-sm text-[#57534E] leading-relaxed">
-                  Alojamientos singulares seleccionados en Alicante, Murcia, Valencia, Granada,
-                  Almería y Albacete para descansar tras la ruta, combinables con cascos Sena,
-                  chaquetas Degend y envío directo de maleta.
+                  Alojamientos singulares seleccionados en {renderProvinceLink('Alicante')},{' '}
+                  {renderProvinceLink('Murcia')}, {renderProvinceLink('Valencia')},{' '}
+                  {renderProvinceLink('Granada')}, {renderProvinceLink('Almería')} y{' '}
+                  {renderProvinceLink('Albacete')} para descansar tras la ruta, combinables con
+                  cascos Sena, chaquetas Degend y envío directo de maleta.
                 </p>
               </div>
 
@@ -1378,11 +1412,12 @@ export default function App() {
                   Hoteles seleccionados con encanto
                 </h3>
                 <p className="text-sm text-[#57534E] leading-relaxed">
-                  Alojamientos singulares en Alicante (Benialí, Benimantell / Guadalest, Biar y
-                  Altea), Murcia (Lorca y Aledo / Sierra Espuña), Valencia (Serra / Sierra
-                  Calderona, Rafelguaraf y Quesa), Granada (La Zubia / Sierra Nevada y Castilléjar
-                  / Geoparque), Almería (Agua Amarga y San José / Cabo de Gata) y Albacete
-                  (Alcalá del Júcar).
+                  Alojamientos singulares en {renderProvinceLink('Alicante')} (Benialí, Benimantell
+                  / Guadalest, Biar y Altea), {renderProvinceLink('Murcia')} (Lorca y Aledo /
+                  Sierra Espuña), {renderProvinceLink('Valencia')} (Serra / Sierra Calderona,
+                  Rafelguaraf y Quesa), {renderProvinceLink('Granada')} (La Zubia / Sierra Nevada y
+                  Castilléjar / Geoparque), {renderProvinceLink('Almería')} (Agua Amarga y San José
+                  / Cabo de Gata) y {renderProvinceLink('Albacete')} (Alcalá del Júcar).
                 </p>
               </div>
 
@@ -1425,8 +1460,9 @@ export default function App() {
                 </h2>
                 <p className="text-sm text-[#B7B2A8] leading-relaxed">
                   Explora nuestras producciones reales según el tipo de experiencia. Disponibilidad
-                  en exterior o showroom interior, con o sin piloto especialista en Alicante,
-                  Valencia y Murcia.
+                  en exterior o showroom interior, con o sin piloto especialista en{' '}
+                  {renderProvinceLink('Alicante', true)}, {renderProvinceLink('Valencia', true)} y{' '}
+                  {renderProvinceLink('Murcia', true)}.
                 </p>
               </div>
 
@@ -1677,7 +1713,8 @@ export default function App() {
               <div>
                 <HarleyBannerWordmark compact />
                 <p className="text-xs text-[#615D57] mt-1">
-                  Alicante · Valencia · Murcia — Alquiler de motocicletas, rutas y producción
+                  {renderProvinceLink('Alicante')} · {renderProvinceLink('Valencia')} ·{' '}
+                  {renderProvinceLink('Murcia')} — Alquiler de motocicletas, rutas y producción
                 </p>
               </div>
             </div>

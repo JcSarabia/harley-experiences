@@ -184,6 +184,7 @@ export interface RentalBooking {
   customerEmail: string;
   customerPhone: string;
   licenseNumber: string;
+  depositEur?: number;
   totalEur: number;
 }
 
@@ -248,6 +249,7 @@ export interface StoredReservationRecord {
   managementStatus: BookingManagementStatus;
   emailStatus: EmailDeliveryStatus;
   summaryText: string;
+  documentationUploaded?: boolean;
   notes?: string;
   photos?: Array<{ name: string; dataUrl: string }>;
 }
@@ -371,3 +373,24 @@ export interface AnalyticsSummaryPayload {
   heatmapPoints: HeatmapClickPoint[];
 }
 
+export interface ClientContractRecord {
+  id: string;
+  createdAt: string;
+  clientName: string;
+  idDocument: string;
+  driverLicense: string;
+  birthDate?: string;
+  address?: string;
+  phone: string;
+  email?: string;
+  vehicleName: string;
+  licensePlate: string;
+  insuranceCompany?: string;
+  insurancePolicy?: string;
+  pickupLocation?: string;
+  rentalDatesLabel?: string;
+  notes?: string;
+  pdfFileName: string;
+  pdfSizeBytes: number;
+  hasPdf: boolean;
+}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Copy,
   ExternalLink,
@@ -28,6 +29,13 @@ const PAYMENT_LABELS: Record<string, string> = {
   transfer: 'Transferencia bancaria (confirmada)',
 };
 
+export const hasCompleteRentalDocumentation = (booking: RentalBooking): boolean =>
+  Boolean(
+    booking.documentation?.driverDniFront &&
+      booking.documentation?.driverDniBack &&
+      booking.documentation?.driverLicense
+  );
+
 export const buildRentalSummaryText = (booking: RentalBooking): string => {
   const pkg = booking.luggageWeightId
     ? getLuggagePackageById(booking.luggageWeightId)
@@ -50,6 +58,15 @@ export const buildRentalSummaryText = (booking: RentalBooking): string => {
     (booking.paymentMethod && PAYMENT_LABELS[booking.paymentMethod]) ||
     'Pendiente de verificación';
 
+  const hasDocs = hasCompleteRentalDocumentation(booking);
+  const selectedDayText =
+    booking.startDate === booking.endDate
+      ? formatDateSpanish(booking.startDate)
+      : `${formatDateSpanish(booking.startDate)} al ${formatDateSpanish(booking.endDate)}`;
+  const docsReminderLine = hasDocs
+    ? `Documentación: Subida previamente. El día seleccionado (${selectedDayText}) deberás mostrar la documentación original para verificar tu identidad.`
+    : `NOTA IMPORTANTE — DOCUMENTACIÓN PENDIENTE: Has reservado sin subir todavía tu documentación (DNI por ambas caras y permiso de conducir vigente). Hasta que no subas tu documentación, no podrás disfrutar de la reserva en el día seleccionado (${selectedDayText}), donde además deberás mostrar la documentación original para verificar tu identidad.`;
+
   return [
     `HARLEY EXPERIENCES — RESUMEN DE RESERVA`,
     `Referencia: ${booking.id}`,
@@ -67,9 +84,13 @@ export const buildRentalSummaryText = (booking: RentalBooking): string => {
         ? ` · Código de pago: ${booking.paymentReference}`
         : ''
     }`,
-    `Importe total: ${formatEurAmount(booking.totalEur)} €`,
+    `${
+      (booking.depositEur ?? 0) > 0
+        ? `Fianza reembolsable (> 5 días): ${formatEurAmount(booking.depositEur ?? 0)} €\n`
+        : ''
+    }Importe total: ${formatEurAmount(booking.totalEur)} €`,
     ``,
-    `Recordatorio: La documentación (DNI ambas caras + permiso) debe estar subida y verificada antes de la recogida.`,
+    docsReminderLine,
   ].join('\n');
 };
 
@@ -82,6 +103,7 @@ export const ThankYouReservationModal: React.FC<ThankYouReservationModalProps> =
   if (!booking) return null;
 
   const summaryText = buildRentalSummaryText(booking);
+  const hasDocs = hasCompleteRentalDocumentation(booking);
   const partnerHotel = booking.hotelId ? getHotelById(booking.hotelId) : undefined;
   const paymentLabel =
     (booking.paymentMethod && PAYMENT_LABELS[booking.paymentMethod]) || 'Confirmado';
@@ -173,6 +195,24 @@ export const ThankYouReservationModal: React.FC<ThankYouReservationModalProps> =
             </div>
           </div>
 
+          {!hasDocs && (
+            <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-4 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />
+              <div className="text-xs leading-relaxed text-[#7F1D1D]">
+                <p className="font-semibold">
+                  Nota importante: falta subir tu documentación
+                </p>
+                <p className="mt-0.5">
+                  Has completado la reserva sin subir todavía tu DNI (ambas caras) y permiso de
+                  conducir. <strong>Hasta que no subas tu documentación no podrás disfrutar de la
+                  reserva en el día seleccionado ({formatDateSpanish(booking.startDate)})</strong>,
+                  donde además deberás mostrar la <strong>documentación original</strong> para
+                  verificar tu identidad.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Complete Summary Table */}
           <div className="rounded-xl bg-white border border-black/10 divide-y divide-black/8 text-sm">
             <div className="flex items-center justify-between px-4 py-3 gap-3">
@@ -214,6 +254,14 @@ export const ThankYouReservationModal: React.FC<ThankYouReservationModalProps> =
               <span className="text-[#615D57]">Método de pago</span>
               <span className="font-medium text-[#141413] text-right">{paymentLabel}</span>
             </div>
+            {(booking.depositEur ?? 0) > 0 && (
+              <div className="flex items-center justify-between px-4 py-3 gap-3 bg-[#FDF7E5]">
+                <span className="text-[#141413]">Fianza reembolsable (&gt; 5 días)</span>
+                <span className="font-mono font-semibold text-[#A8541D] text-right">
+                  {formatEurAmount(booking.depositEur ?? 0)} €
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between px-4 py-3.5 bg-[#F6F4EF]">
               <span className="font-semibold text-[#141413]">Importe total</span>
               <span className="text-lg font-mono font-semibold tabular-nums text-[#A8541D]">

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  FileCheck2,
   Flame,
   Globe2,
   Lock,
@@ -25,13 +26,15 @@ import {
   AnalyticsDeviceType,
   AnalyticsSummaryPayload,
   BookingManagementStatus,
+  ClientContractRecord,
   HeatmapClickPoint,
   StoredReservationRecord,
 } from '../types';
 import { AnalyticsHeatmapPanel } from './AnalyticsHeatmapPanel';
+import { ClientsContractsPanel, NewClientContractPayload } from './ClientsContractsPanel';
 import { getCurrentAnalyticsSessionId } from '../utils/analyticsTracker';
 
-export type AdminSectionTab = 'bookings' | 'visits' | 'heatmap';
+export type AdminSectionTab = 'bookings' | 'clients' | 'visits' | 'heatmap';
 
 interface BookingsAdminModalProps {
   isOpen: boolean;
@@ -76,6 +79,76 @@ const KIND_STYLES: Record<StoredReservationRecord['kind'], string> = {
   owner: 'bg-[#6D28D9]/10 text-[#5B21B6]',
 };
 
+const renderSummarySegment = (segment: string, key: string) => {
+  const sepIdx = segment.indexOf(': ');
+  if (sepIdx > 0 && sepIdx <= 48) {
+    const label = segment.slice(0, sepIdx + 1);
+    const value = segment.slice(sepIdx + 2);
+    return (
+      <span key={key}>
+        <strong className="font-bold text-[#141413]">{label}</strong>{' '}
+        <span className="font-normal text-[#3F3D39]">{value}</span>
+      </span>
+    );
+  }
+  return (
+    <span key={key} className="font-normal text-[#3F3D39]">
+      {segment}
+    </span>
+  );
+};
+
+const renderFormattedSummary = (summaryText: string) => {
+  const lines = summaryText.split('\n');
+  return (
+    <div className="bg-[#FAF9F6] border border-black/8 rounded-lg p-3.5 space-y-1.5 text-xs leading-relaxed">
+      {lines.map((rawLine, lineIdx) => {
+        const line = rawLine.trim();
+        if (!line) {
+          return <div key={`blank-${lineIdx}`} className="h-1" aria-hidden="true" />;
+        }
+
+        const segments = line.split(' · ');
+        const hasMultipleLabeledSegments =
+          segments.length > 1 && segments.filter((seg) => seg.includes(': ')).length >= 2;
+
+        if (hasMultipleLabeledSegments) {
+          return (
+            <p key={`line-${lineIdx}`} className="text-[#3F3D39]">
+              {segments.map((seg, segIdx) => (
+                <React.Fragment key={`seg-${lineIdx}-${segIdx}`}>
+                  {segIdx > 0 && <span className="text-[#8E8980]"> · </span>}
+                  {renderSummarySegment(seg, `seg-node-${lineIdx}-${segIdx}`)}
+                </React.Fragment>
+              ))}
+            </p>
+          );
+        }
+
+        const sepIdx = line.indexOf(': ');
+        if (sepIdx > 0 && sepIdx <= 48) {
+          return <p key={`line-${lineIdx}`}>{renderSummarySegment(line, `single-${lineIdx}`)}</p>;
+        }
+
+        const isHeading =
+          line === line.toUpperCase() || line.startsWith('Reserva no completada');
+        return (
+          <p
+            key={`line-${lineIdx}`}
+            className={
+              isHeading
+                ? 'font-bold text-[#141413] tracking-tight pb-0.5 border-b border-black/8'
+                : 'font-normal text-[#3F3D39]'
+            }
+          >
+            {line}
+          </p>
+        );
+      })}
+    </div>
+  );
+};
+
 export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   isOpen,
   onClose,
@@ -97,6 +170,9 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   };
   const [bookings, setBookings] = useState<StoredReservationRecord[]>([]);
   const [loadingBookings, setLoadingBookings] = useState<boolean>(false);
+  const [contracts, setContracts] = useState<ClientContractRecord[]>([]);
+  const [loadingContracts, setLoadingContracts] = useState<boolean>(false);
+  const [contractsError, setContractsError] = useState<string>('');
   const [analyticsData, setAnalyticsData] = useState<AnalyticsSummaryPayload | null>(null);
   const [audienceFilter, setAudienceFilter] = useState<AnalyticsAudienceFilter>('clients');
   const [loadingAnalytics, setLoadingAnalytics] = useState<boolean>(false);
@@ -106,6 +182,9 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   const [filterKind, setFilterKind] = useState<string>('todos');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [pendingDeleteBooking, setPendingDeleteBooking] =
+    useState<StoredReservationRecord | null>(null);
+  const [deletingBooking, setDeletingBooking] = useState<boolean>(false);
 
   const fetchAdminStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -184,13 +263,40 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
     []
   );
 
+  const fetchContracts = useCallback(async (token: string) => {
+    if (!token) return;
+    setLoadingContracts(true);
+    setContractsError('');
+    try {
+      const res = await fetch('/api/admin/contracts', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        setAuthToken('');
+        setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+        return;
+      }
+      if (!res.ok) {
+        setContractsError('No se pudo cargar el archivo de clientes y contratos.');
+        return;
+      }
+      const payload = (await res.json()) as { contracts: ClientContractRecord[] };
+      setContracts(Array.isArray(payload.contracts) ? payload.contracts : []);
+    } catch {
+      setContractsError('Error de conexión al consultar los contratos.');
+    } finally {
+      setLoadingContracts(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     fetchAdminStatus();
     if (authToken) {
       fetchBookings(authToken);
+      fetchContracts(authToken);
     }
-  }, [isOpen, authToken, fetchAdminStatus, fetchBookings]);
+  }, [isOpen, authToken, fetchAdminStatus, fetchBookings, fetchContracts]);
 
   useEffect(() => {
     if (!isOpen || !authToken) return;
@@ -273,6 +379,7 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       setInitialized(true);
       await Promise.all([
         fetchBookings(data.token),
+        fetchContracts(data.token),
         fetchAnalytics(data.token, audienceFilter),
       ]);
     } catch {
@@ -306,6 +413,7 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   };
 
   const handleDeleteBooking = async (id: string) => {
+    setDeletingBooking(true);
     try {
       const res = await fetch(`/api/bookings/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -313,9 +421,12 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       });
       if (res.ok) {
         setBookings((prev) => prev.filter((item) => item.id !== id));
+        setPendingDeleteBooking(null);
       }
     } catch {
       // Ignore error
+    } finally {
+      setDeletingBooking(false);
     }
   };
 
@@ -352,7 +463,74 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
     }
     setAuthToken('');
     setBookings([]);
+    setContracts([]);
     setAnalyticsData(null);
+  };
+
+  const handleCreateContract = async (
+    payload: NewClientContractPayload
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!authToken) return { ok: false, error: 'Sesión no iniciada.' };
+    try {
+      const res = await fetch('/api/admin/contracts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 401) {
+        setAuthToken('');
+        setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+        return { ok: false, error: 'Sesión expirada.' };
+      }
+      const data = (await res.json()) as { contract?: ClientContractRecord; error?: string };
+      if (!res.ok || !data.contract) {
+        return { ok: false, error: data.error || 'No se pudo guardar el contrato.' };
+      }
+      setContracts((prev) => [data.contract!, ...prev]);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Error de conexión al guardar el contrato.' };
+    }
+  };
+
+  const handleDeleteContract = async (id: string) => {
+    if (!authToken) return;
+    try {
+      const res = await fetch(`/api/admin/contracts/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        setContracts((prev) => prev.filter((item) => item.id !== id));
+      }
+    } catch {
+      // Keep UI responsive
+    }
+  };
+
+  const handleFetchContractPdfBlob = async (
+    id: string,
+    download: boolean
+  ): Promise<Blob | null> => {
+    if (!authToken) return null;
+    try {
+      const res = await fetch(
+        `/api/admin/contracts/${encodeURIComponent(id)}/pdf${download ? '?download=1' : ''}`,
+        { headers: { Authorization: `Bearer ${authToken}` } }
+      );
+      if (res.status === 401) {
+        setAuthToken('');
+        setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+        return null;
+      }
+      if (!res.ok) return null;
+      return await res.blob();
+    } catch {
+      return null;
+    }
   };
 
   const handleResetAnalytics = async () => {
@@ -522,6 +700,23 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={activeSection === 'clients'}
+                    onClick={() => {
+                      setActiveSection('clients');
+                      fetchContracts(authToken);
+                    }}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      activeSection === 'clients'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5 text-[#A8541D]" />
+                    <span>Clientes y Contratos ({contracts.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={activeSection === 'visits'}
                     onClick={() => {
                       setActiveSection('visits');
@@ -565,7 +760,17 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                 </button>
               </div>
 
-              {activeSection !== 'bookings' ? (
+              {activeSection === 'clients' ? (
+                <ClientsContractsPanel
+                  contracts={contracts}
+                  loading={loadingContracts}
+                  error={contractsError}
+                  onRefresh={() => fetchContracts(authToken)}
+                  onCreateContract={handleCreateContract}
+                  onDeleteContract={handleDeleteContract}
+                  onFetchPdfBlob={handleFetchContractPdfBlob}
+                />
+              ) : activeSection !== 'bookings' ? (
                 <AnalyticsHeatmapPanel
                   mode={activeSection}
                   audienceFilter={audienceFilter}
@@ -738,6 +943,10 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                   {visibleBookings.map((b) => {
                     const isExpanded = Boolean(expandedIds[b.id]);
                     const isIncomplete = b.completionStage === 'no-completada';
+                    const isMissingDocs =
+                      b.kind === 'rental' &&
+                      !isIncomplete &&
+                      b.documentationUploaded === false;
                     const cleanDigits = b.customerPhone.replace(/\D/g, '');
                     const waDigits =
                       cleanDigits.length === 9 ? `34${cleanDigits}` : cleanDigits;
@@ -746,10 +955,14 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                     );
                     const mailSubject = isIncomplete
                       ? `¿Te ayudamos con tu reserva en Harley Experiences? (${b.title})`
-                      : `Harley Experiences · Referencia ${b.id}`;
+                      : isMissingDocs
+                        ? `Documentación pendiente · Reserva ${b.id} — Harley Experiences`
+                        : `Harley Experiences · Referencia ${b.id}`;
                     const mailBody = isIncomplete
                       ? `Hola ${b.customerName},\n\nHemos visto que empezaste a configurar una experiencia (${b.title} · ${b.dateRangeLabel}) en Harley Experiences y quedó pendiente de finalizar.\n\nSi tienes cualquier duda sobre fechas, equipamiento o precios, escríbenos por aquí o por WhatsApp al 672 004 671 y te ayudamos encantados.\n\nUn saludo,\nHarley Experiences`
-                      : `Hola ${b.customerName},\n\nRespecto a tu reserva ${b.id} (${b.title} · ${b.dateRangeLabel}):\n\n`;
+                      : isMissingDocs
+                        ? `Hola ${b.customerName},\n\nRespecto a tu reserva ${b.id} (${b.title} · ${b.dateRangeLabel}):\n\nNOTA IMPORTANTE SOBRE TU DOCUMENTACIÓN:\nHemos comprobado que realizaste la reserva sin subir todavía tu documentación (DNI/NIE/Pasaporte por ambas caras y permiso de conducir vigente). Hasta que no subas tu documentación, no podrás disfrutar de la reserva en el día seleccionado (${b.dateRangeLabel}), donde además deberás mostrar la documentación original para verificar tu identidad.\n\nPuedes enviárnosla respondiendo a este correo o por WhatsApp al 672 004 671.\n\nUn saludo,\nHarley Experiences`
+                        : `Hola ${b.customerName},\n\nRespecto a tu reserva ${b.id} (${b.title} · ${b.dateRangeLabel}):\n\n`;
 
                     return (
                       <div
@@ -792,18 +1005,33 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                                   {STATUS_LABELS[b.managementStatus] || b.managementStatus}
                                 </span>
                               )}
+                              {isMissingDocs && (
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]">
+                                  Falta documentación
+                                </span>
+                              )}
                               <span className="text-[11px] text-[#615D57] font-mono">
                                 {new Date(b.savedAt).toLocaleString('es-ES')}
                               </span>
                             </div>
-                            <h3 className="text-sm font-semibold text-[#141413] mt-1">
-                              {b.title} — {b.customerName}
+                            <h3 className="text-sm font-normal text-[#3F3D39] mt-1">
+                              <strong className="font-bold text-[#141413]">Experiencia:</strong>{' '}
+                              {b.title} ·{' '}
+                              <strong className="font-bold text-[#141413]">Cliente:</strong>{' '}
+                              {b.customerName}
                             </h3>
-                            <p className="text-xs text-[#615D57]">
-                              {b.dateRangeLabel} · {b.hotelLabel}
-                              {isIncomplete && b.abandonedStep
-                                ? ` · Detenido en: ${b.abandonedStep}`
-                                : ''}
+                            <p className="text-xs font-normal text-[#3F3D39] mt-0.5">
+                              <strong className="font-bold text-[#141413]">Fechas:</strong>{' '}
+                              {b.dateRangeLabel} ·{' '}
+                              <strong className="font-bold text-[#141413]">Alojamiento:</strong>{' '}
+                              {b.hotelLabel}
+                              {isIncomplete && b.abandonedStep ? (
+                                <>
+                                  {' '}
+                                  · <strong className="font-bold text-[#141413]">Detenido en:</strong>{' '}
+                                  {b.abandonedStep}
+                                </>
+                              ) : null}
                             </p>
                           </div>
 
@@ -893,7 +1121,7 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
 
                             <button
                               type="button"
-                              onClick={() => handleDeleteBooking(b.id)}
+                              onClick={() => setPendingDeleteBooking(b)}
                               title="Eliminar registro"
                               aria-label={`Eliminar registro ${b.id}`}
                               className="h-9 w-9 rounded-lg bg-[#FAF9F6] hover:bg-[#FEF2F2] border border-black/12 text-[#615D57] hover:text-[#B91C1C] flex items-center justify-center transition-colors"
@@ -904,31 +1132,33 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                         </div>
 
                         {isIncomplete ? (
-                          <p className="text-[11px] text-[#A8541D]">
-                            Cliente sin completar reserva · Email: {b.customerEmail} · Tel:{' '}
+                          <p className="text-[11px] font-normal text-[#3F3D39]">
+                            <strong className="font-bold text-[#A8541D]">Estado:</strong> Cliente
+                            sin completar reserva ·{' '}
+                            <strong className="font-bold text-[#141413]">Email:</strong>{' '}
+                            {b.customerEmail} ·{' '}
+                            <strong className="font-bold text-[#141413]">Tel:</strong>{' '}
                             {b.customerPhone}
                           </p>
                         ) : b.emailStatus === 'sent' ? (
-                          <p className="text-[11px] text-[#15803D] inline-flex items-center gap-1">
-                            <Check className="w-3 h-3" />
+                          <p className="text-[11px] font-normal text-[#3F3D39] inline-flex items-center gap-1">
+                            <Check className="w-3 h-3 text-[#15803D]" />
                             <span>
-                              Correo automático enviado al cliente (copia a wrc41971@gmail.com)
+                              <strong className="font-bold text-[#15803D]">Correo:</strong> enviado
+                              automáticamente al cliente (copia a wrc41971@gmail.com)
                             </span>
                           </p>
                         ) : (
-                          <p className="text-[11px] text-[#615D57]">
-                            Reserva registrada en archivo privado (copia a wrc41971@gmail.com al
-                            configurar SMTP).
+                          <p className="text-[11px] font-normal text-[#3F3D39]">
+                            <strong className="font-bold text-[#141413]">Registro:</strong>{' '}
+                            guardado en archivo privado (copia a wrc41971@gmail.com al configurar
+                            SMTP).
                           </p>
                         )}
 
                         {isExpanded && (
                           <div className="space-y-3">
-                            {b.summaryText && (
-                              <pre className="whitespace-pre-wrap font-sans text-xs text-[#141413] bg-[#FAF9F6] border border-black/8 rounded-lg p-3 leading-relaxed">
-                                {b.summaryText}
-                              </pre>
-                            )}
+                            {b.summaryText && renderFormattedSummary(b.summaryText)}
                             {b.photos && b.photos.length > 0 && (
                               <div className="space-y-2">
                                 <p className="text-[11px] font-semibold text-[#141413]">
@@ -968,6 +1198,59 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
             </>
           )}
         </div>
+
+        {pendingDeleteBooking && (
+          <div
+            className="fixed inset-0 z-[95] flex items-center justify-center bg-[#141413]/55 backdrop-blur-[2px] p-4"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-delete-booking-title"
+          >
+            <div className="w-full max-w-md rounded-2xl bg-white border border-black/12 shadow-2xl p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <h3
+                    id="confirm-delete-booking-title"
+                    className="text-sm font-semibold text-[#141413]"
+                  >
+                    ¿Seguro que quieres eliminar este registro?
+                  </h3>
+                  <p className="text-xs text-[#615D57]">
+                    <strong className="font-mono text-[#A8541D]">
+                      {pendingDeleteBooking.id}
+                    </strong>{' '}
+                    · {pendingDeleteBooking.title} — {pendingDeleteBooking.customerName}
+                  </p>
+                  <p className="text-xs text-[#615D57] leading-relaxed">
+                    Esta acción eliminará el registro permanentemente del archivo privado y no se puede deshacer.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deletingBooking}
+                  onClick={() => setPendingDeleteBooking(null)}
+                  className="h-9 px-4 rounded-full bg-[#FAF9F6] hover:bg-[#F1EEE7] border border-black/12 text-xs font-medium text-[#141413] disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingBooking}
+                  onClick={() => handleDeleteBooking(pendingDeleteBooking.id)}
+                  className="h-9 px-4 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {deletingBooking ? 'Eliminando...' : 'Sí, eliminar'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

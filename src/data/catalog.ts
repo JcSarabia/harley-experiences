@@ -16,6 +16,12 @@ import {
 export const PROVINCES: Province[] = ['Alicante', 'Valencia', 'Murcia'];
 export const HOTEL_PROVINCES: HotelProvince[] = ['Alicante', 'Murcia', 'Valencia', 'Granada', 'Almería', 'Albacete'];
 
+export const MAX_DAYS_WITHOUT_DEPOSIT = 5;
+export const LONG_RENTAL_DEPOSIT_EUR = 300;
+
+export const calculateRentalDepositEur = (rentalDays: number): number =>
+  rentalDays > MAX_DAYS_WITHOUT_DEPOSIT ? LONG_RENTAL_DEPOSIT_EUR : 0;
+
 export const formatEurAmount = (amount: number): string => {
   const rounded = Math.round(amount * 100) / 100;
   return Number.isInteger(rounded)

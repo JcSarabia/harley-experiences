@@ -69,6 +69,47 @@
   animation: guidedSelectPulse 1.35s ease-in-out infinite;
 }
 
+@keyframes guidedGreenPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55), 0 4px 14px -2px rgba(21, 128, 61, 0.42);
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(22, 163, 74, 0), 0 6px 18px -2px rgba(22, 163, 74, 0.55);
+    transform: translateY(-1px) scale(1.03);
+  }
+}
+
+@keyframes guidedGreenShimmer {
+  0% {
+    transform: translateX(-160%) skewX(-20deg);
+  }
+  55%, 100% {
+    transform: translateX(280%) skewX(-20deg);
+  }
+}
+
+.guided-green-cta {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #16A34A 0%, #15803D 55%, #166534 100%);
+  animation: guidedGreenPulse 1.8s ease-in-out infinite;
+}
+
+.guided-green-cta::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+  animation: guidedGreenShimmer 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.guided-green-cta:hover {
+  background: linear-gradient(135deg, #22C55E 0%, #16A34A 55%, #15803D 100%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

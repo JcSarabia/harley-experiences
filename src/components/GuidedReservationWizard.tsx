@@ -24,6 +24,7 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  calculateRentalDepositEur,
   COMPLIMENTARY_GEAR_IDS,
   DEFAULT_COMPLIMENTARY_GEAR,
   formatEurAmount,
@@ -33,7 +34,9 @@ import {
   getMotorcycleDayPriceEur,
   getWhatsAppUrl,
   HOTEL_PROVINCES,
+  LONG_RENTAL_DEPOSIT_EUR,
   LUGGAGE_PACKAGES,
+  MAX_DAYS_WITHOUT_DEPOSIT,
   SAFETY_GEAR_CATALOG,
 } from '../data/catalog';
 import {
@@ -98,6 +101,7 @@ interface GuidedReservationWizardProps {
   bikeSubtotal: number;
   gearSubtotal: number;
   hotelSubtotal: number;
+  depositEur: number;
   totalEur: number;
   customerName: string;
   onChangeCustomerName: (v: string) => void;
@@ -234,6 +238,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
   bikeSubtotal,
   gearSubtotal,
   hotelSubtotal,
+  depositEur,
   totalEur,
   customerName,
   onChangeCustomerName,
@@ -443,7 +448,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
         { itemId: 'guantes-degend-piel', quantity: 2, size: '' },
       ]);
     }
-    setGearStepConfirmed(true);
+    setGearStepConfirmed(false);
     setStepNotice('');
   };
 
@@ -459,13 +464,14 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
       }
       return [...prev, { itemId, quantity: nextQty, size: defaultSize }];
     });
-    setGearStepConfirmed(true);
+    setGearStepConfirmed(false);
   };
 
   const updateGearSize = (itemId: string, size: string) => {
     onChangeSelectedGearItems((prev) =>
       prev.map((e) => (e.itemId === itemId ? { ...e, size } : e))
     );
+    setGearStepConfirmed(false);
   };
 
   const handleConfirmGearStep = () => {
@@ -764,23 +770,31 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
           </div>
 
           {/* Compact Live Date & Price Summary Strip */}
-          <div className="rounded-lg bg-[#FDF7E5] border border-black/10 px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-inner">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
-              <span className="text-[#57534E]">
-                Salida: <strong className="text-[#141413]">{previewStartFormatted}</strong>
-              </span>
-              <span className="text-[#57534E]">
-                Devolución: <strong className="text-[#141413]">{previewEndFormatted}</strong>
-              </span>
+          <div className="rounded-lg bg-[#FDF7E5] border border-black/10 px-3.5 py-2 space-y-1.5 shadow-inner">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs">
+                <span className="text-[#57534E]">
+                  Salida: <strong className="text-[#141413]">{previewStartFormatted}</strong>
+                </span>
+                <span className="text-[#57534E]">
+                  Devolución: <strong className="text-[#141413]">{previewEndFormatted}</strong>
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2 shrink-0">
+                <span className="text-[11px] text-[#615D57]">
+                  {durationNum} {durationNum === 1 ? 'día' : 'días'} · Moto:
+                </span>
+                <span className="text-base font-mono font-semibold tabular-nums text-[#A8541D]">
+                  {formatEurAmount(previewBikeTotalEur)} €
+                </span>
+              </div>
             </div>
-            <div className="flex items-baseline gap-2 shrink-0">
-              <span className="text-[11px] text-[#615D57]">
-                {durationNum} {durationNum === 1 ? 'día' : 'días'} · Moto:
-              </span>
-              <span className="text-base font-mono font-semibold tabular-nums text-[#A8541D]">
-                {formatEurAmount(previewBikeTotalEur)} €
-              </span>
-            </div>
+            {calculateRentalDepositEur(durationNum) > 0 && (
+              <p className="text-[11px] font-medium text-[#A8541D] border-t border-[#A8541D]/20 pt-1">
+                Más de {MAX_DAYS_WITHOUT_DEPOSIT} días ({durationNum} días): requiere fianza
+                reembolsable obligatoria de +{LONG_RENTAL_DEPOSIT_EUR} €.
+              </p>
+            )}
           </div>
 
           {(isStartDateInPast || stepNotice) && (
@@ -813,10 +827,10 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
             <button
               type="button"
               onClick={handleConfirmDatesStep}
-              className={`h-9 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+              className={`h-9 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 datesStepConfirmed
                   ? 'bg-[#15803D] hover:bg-[#166534] text-white shadow-sm'
-                  : 'bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] shadow-[0_4px_12px_rgba(20,20,19,0.22)]'
+                  : 'bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-[0_4px_12px_rgba(220,38,38,0.28)]'
               }`}
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
@@ -933,10 +947,10 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
             <button
               type="button"
               onClick={handleConfirmHoursStep}
-              className={`h-9 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              className={`h-9 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
                 hoursStepConfirmed
                   ? 'bg-[#15803D] hover:bg-[#166534] text-white shadow-sm'
-                  : 'bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] shadow-[0_4px_12px_rgba(20,20,19,0.22)]'
+                  : 'bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-[0_4px_12px_rgba(220,38,38,0.28)]'
               }`}
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
@@ -1185,7 +1199,11 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
             <button
               type="button"
               onClick={handleConfirmGearStep}
-              className="h-9 px-5 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-[0_4px_12px_rgba(20,20,19,0.22)]"
+              className={`h-9 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                gearStepConfirmed
+                  ? 'bg-[#15803D] hover:bg-[#166534] text-white shadow-sm'
+                  : 'bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-[0_4px_12px_rgba(220,38,38,0.28)]'
+              }`}
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>
@@ -1243,6 +1261,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
               aria-checked={hotelMode === 'partner'}
               onClick={() => {
                 onSelectHotelMode('partner');
+                setHotelStepConfirmed(false);
                 setStepNotice('');
               }}
               className={`text-left p-2.5 rounded-xl border transition-all ${
@@ -1263,6 +1282,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
               aria-checked={hotelMode === 'own'}
               onClick={() => {
                 onSelectHotelMode('own');
+                setHotelStepConfirmed(false);
                 setStepNotice('');
               }}
               className={`text-left p-2.5 rounded-xl border transition-all ${
@@ -1283,7 +1303,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
               aria-checked={hotelMode === 'none'}
               onClick={() => {
                 onSelectHotelMode('none');
-                setHotelStepConfirmed(true);
+                setHotelStepConfirmed(false);
                 setStepNotice('');
               }}
               className={`text-left p-2.5 rounded-xl border transition-all ${
@@ -1309,6 +1329,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                   onChangeHotelProvince(nextProv);
                   const first = getHotelsByProvince(nextProv)[0];
                   if (first) onSelectHotelId(first.id);
+                  setHotelStepConfirmed(false);
                 }}
                 options={HOTEL_PROVINCES.map((prov) => {
                   const list = getHotelsByProvince(prov);
@@ -1463,6 +1484,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                   value={ownHotelName}
                   onChange={(e) => {
                     onChangeOwnHotelName(e.target.value);
+                    setHotelStepConfirmed(false);
                     setStepNotice('');
                   }}
                   className="w-full h-9 px-3 rounded-lg bg-white border border-black/12 text-xs text-[#141413] placeholder:text-[#8E8980] focus:border-[#A8541D] focus:outline-none"
@@ -1473,6 +1495,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                   value={ownHotelAddress}
                   onChange={(e) => {
                     onChangeOwnHotelAddress(e.target.value);
+                    setHotelStepConfirmed(false);
                     setStepNotice('');
                   }}
                   className="w-full h-9 px-3 rounded-lg bg-white border border-black/12 text-xs text-[#141413] placeholder:text-[#8E8980] focus:border-[#A8541D] focus:outline-none"
@@ -1486,7 +1509,10 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
             <AppleSwitch
               id="guided-toggle-luggage"
               checked={needsLuggage}
-              onChange={onToggleNeedsLuggage}
+              onChange={(next) => {
+                onToggleNeedsLuggage(next);
+                setHotelStepConfirmed(false);
+              }}
               label="¿Quieres enviar tu maleta directamente al hotel? (opcional)"
               description="Recogida en tu casa y entrega en recepción antes de tu llegada. Desde 29 € solo ida (10 kg)."
               priceLabel={needsLuggage ? `+${luggageSubtotal} €` : 'Opcional'}
@@ -1593,7 +1619,11 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
             <button
               type="button"
               onClick={handleConfirmHotelStep}
-              className="h-9 px-5 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shadow-[0_4px_12px_rgba(20,20,19,0.22)]"
+              className={`h-9 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                hotelStepConfirmed && hotelMode !== null
+                  ? 'bg-[#15803D] hover:bg-[#166534] text-white shadow-sm'
+                  : 'bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-[0_4px_12px_rgba(220,38,38,0.28)]'
+              }`}
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>Confirmar alojamiento y seguir a pago</span>
@@ -1668,8 +1698,30 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                   </span>
                 </div>
               )}
+              {depositEur > 0 && (
+                <div className="flex items-center justify-between px-3 py-2 gap-2 bg-[#FDF7E5]">
+                  <div className="min-w-0">
+                    <span className="text-[#141413] font-medium block">
+                      Fianza obligatoria (&gt; {MAX_DAYS_WITHOUT_DEPOSIT} días)
+                    </span>
+                    <span className="text-[10px] text-[#A8541D] block">
+                      Reembolsable tras la devolución sin incidencias
+                    </span>
+                  </div>
+                  <span className="font-mono tabular-nums font-semibold text-[#A8541D] shrink-0">
+                    +{formatEurAmount(depositEur)} €
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between px-3 py-2.5 bg-[#EFECE4]">
-                <span className="font-semibold text-[#141413]">Total estimado</span>
+                <div>
+                  <span className="font-semibold text-[#141413] block">Total estimado</span>
+                  {depositEur > 0 && (
+                    <span className="text-[10px] text-[#615D57] block">
+                      Incluye {formatEurAmount(depositEur)} € de fianza reembolsable
+                    </span>
+                  )}
+                </div>
                 <span className="text-base font-mono font-semibold tabular-nums text-[#A8541D]">
                   {formatEurAmount(totalEur)} €
                 </span>
@@ -2011,8 +2063,9 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                     className="mt-0.5 h-4 w-4 rounded border-black/25 accent-[#15803D] cursor-pointer"
                   />
                   <span className="text-[11px] font-medium text-[#141413]">
-                    Confirmo el pago de <strong>{formatEurAmount(totalEur)} €</strong> para
-                    finalizar mi reserva.
+                    Confirmo el pago de <strong>{formatEurAmount(totalEur)} €</strong>
+                    {depositEur > 0 ? ` (incluye ${formatEurAmount(depositEur)} € de fianza)` : ''}{' '}
+                    para finalizar mi reserva.
                   </span>
                 </label>
               </div>
@@ -2044,7 +2097,11 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                     }
                   }
                 }}
-                className="w-full h-10 px-5 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shadow-[0_4px_12px_rgba(20,20,19,0.22)]"
+                className={`w-full h-10 px-5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  canFinalizePayment
+                    ? 'bg-[#15803D] hover:bg-[#166534] text-white shadow-sm'
+                    : 'bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-[0_4px_12px_rgba(220,38,38,0.28)]'
+                }`}
               >
                 <Check className="w-4 h-4 shrink-0" />
                 <span>

@@ -37,6 +37,7 @@ interface ExperienceContractModalProps {
   returnTime?: string;
   customerName: string;
   licenseNumber: string;
+  depositEur?: number;
   totalEur: number;
   documentation: DocumentationWithPreviews;
   onChangeDocumentation: (next: DocumentationWithPreviews) => void;
@@ -73,7 +74,7 @@ const CONTRACT_CLAUSES = [
   },
   {
     title: '6. Seguro, Fianza y Responsabilidad',
-    body: 'La motocicleta dispone de seguro obligatorio y cobertura a todo riesgo con franquicia de 900 €, que se preautorizará mediante tarjeta bancaria en el momento de la recogida y se liberará íntegramente tras la inspección final sin daños. No están cubiertos los daños derivados de conducción bajo los efectos del alcohol o sustancias estupefacientes, negligencia manifiesta o extravío de llaves y documentación.',
+    body: 'La motocicleta dispone de seguro obligatorio y cobertura a todo riesgo con franquicia de 900 €, que se preautorizará mediante tarjeta bancaria en el momento de la recogida y se liberará íntegramente tras la inspección final sin daños. Adicionalmente, en alquileres superiores a 5 días es obligatoria una fianza de 300 € incluida en el proceso de reserva y reembolsable tras la devolución sin incidencias. No están cubiertos los daños derivados de conducción bajo los efectos del alcohol o sustancias estupefacientes, negligencia manifiesta o extravío de llaves y documentación.',
   },
   {
     title: '7. Multas, Peajes e Infracciones',
@@ -100,6 +101,7 @@ export const ExperienceContractModal: React.FC<ExperienceContractModalProps> = (
   returnTime = '10:00',
   customerName,
   licenseNumber,
+  depositEur = 0,
   totalEur,
   documentation,
   onChangeDocumentation,
@@ -424,6 +426,11 @@ export const ExperienceContractModal: React.FC<ExperienceContractModalProps> = (
               <strong className="text-[#A8541D] font-mono tabular-nums">
                 {formatEurAmount(totalEur)} €
               </strong>
+              {depositEur > 0 && (
+                <span className="block text-[10px] text-[#615D57] mt-0.5">
+                  Incluye {formatEurAmount(depositEur)} € de fianza reembolsable (&gt; 5 días)
+                </span>
+              )}
             </div>
           </div>
 

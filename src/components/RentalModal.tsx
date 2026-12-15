@@ -25,6 +25,7 @@ import {
   addBusinessDaysIso,
   BIZUM_PHONE_DISPLAY,
   calculateGearPricing,
+  calculateRentalDepositEur,
   COMPLIMENTARY_GEAR_IDS,
   DEFAULT_COMPLIMENTARY_GEAR,
   formatEurAmount,
@@ -36,9 +37,11 @@ import {
   getMotorcycleDayPriceEur,
   getWhatsAppUrl,
   HOTEL_PROVINCES,
+  LONG_RENTAL_DEPOSIT_EUR,
   LUGGAGE_PACKAGES,
   LUGGAGE_PICKUP_TIME_SLOTS,
   LUGGAGE_RETURN_TIME_SLOTS,
+  MAX_DAYS_WITHOUT_DEPOSIT,
   PAYPAL_EMAIL,
   RECOMMENDED_HOTELS,
   SAMPLE_BANK_IBAN,
@@ -60,6 +63,7 @@ import {
 } from '../types';
 import { AppleSwitch, SegmentedControl } from './AppleControls';
 import {
+  buildContiguousDateRange,
   calculate24hRentalDays,
   DateRangeCalendar,
   diffDaysInclusive,
@@ -389,7 +393,11 @@ export const RentalModal: React.FC<RentalModalProps> = ({
     }
   }, [hotelMode, hotelProvince, selectedHotelId, ownHotelName, ownHotelAddress]);
 
-  const sortedSelectedDates = useMemo(() => [...selectedDates].sort(), [selectedDates]);
+  const sortedSelectedDates = useMemo(() => {
+    const raw = [...selectedDates].sort();
+    if (raw.length <= 1) return raw;
+    return buildContiguousDateRange(raw[0], raw[raw.length - 1]);
+  }, [selectedDates]);
   const startDate = sortedSelectedDates[0] || '';
   const endDate = sortedSelectedDates[sortedSelectedDates.length - 1] || '';
 
@@ -462,9 +470,15 @@ export const RentalModal: React.FC<RentalModalProps> = ({
     const draftLuggageSubtotal = needsLuggage
       ? getLuggagePackagePriceEur(luggageShipping.weightId, luggageShipping.tripType)
       : 0;
+    const draftDepositEur = calculateRentalDepositEur(sortedSelectedDates.length);
     const estimatedTotalEur =
       Math.round(
-        (draftBikeSubtotal + draftGearSubtotal + draftHotelSubtotal + draftLuggageSubtotal) * 100
+        (draftBikeSubtotal +
+          draftGearSubtotal +
+          draftHotelSubtotal +
+          draftLuggageSubtotal +
+          draftDepositEur) *
+          100
       ) / 100;
 
     return {
@@ -478,7 +492,9 @@ export const RentalModal: React.FC<RentalModalProps> = ({
       hotelLabel,
       abandonedStep,
       totalEur: estimatedTotalEur,
-      summaryText: `Reserva no completada (${abandonedStep})\nMotocicleta: ${bike.brand} ${bike.model}\nFechas: ${dateRangeLabel}\nAlojamiento: ${hotelLabel}\nTotal estimado: ${formatEurAmount(estimatedTotalEur)} €`,
+      summaryText: `Reserva no completada (${abandonedStep})\nMotocicleta: ${bike.brand} ${bike.model}\nFechas: ${dateRangeLabel}\nAlojamiento: ${hotelLabel}${
+        draftDepositEur > 0 ? `\nFianza reembolsable (> ${MAX_DAYS_WITHOUT_DEPOSIT} días): ${draftDepositEur} €` : ''
+      }\nTotal estimado: ${formatEurAmount(estimatedTotalEur)} €`,
     };
   };
 
@@ -539,21 +555,19 @@ export const RentalModal: React.FC<RentalModalProps> = ({
       onClose();
       return;
     }
-    const hasPendingHotelConfirm = hotelMode === 'partner';
-    const hasUnsavedWork =
-      selectedDates.length > 0 ||
-      Boolean(pickupTime || returnTime) ||
-      hotelMode !== null ||
-      needsLuggage ||
-      Boolean(customerName.trim() || customerEmail.trim());
-    if (hasPendingHotelConfirm || hasUnsavedWork) {
-      sendIncompleteDraft();
-      setShowLeaveWarning(true);
-    } else {
-      sendIncompleteDraft();
-      onClose();
-    }
+    sendIncompleteDraft();
+    setShowLeaveWarning(true);
   };
+
+  useEffect(() => {
+    if (!isOpen || confirmedBooking) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isOpen, confirmedBooking]);
 
   useEffect(() => {
     if (!isOpen || gearModalOpen || contractModalOpen || luggageModalOpen) return;
@@ -717,9 +731,14 @@ export const RentalModal: React.FC<RentalModalProps> = ({
   const luggageSubtotal = needsLuggage
     ? getLuggagePackagePriceEur(luggageShipping.weightId, luggageShipping.tripType)
     : 0;
+  const depositEur = useMemo(
+    () => calculateRentalDepositEur(rentalDays),
+    [rentalDays]
+  );
   const totalEur =
-    Math.round((bikeSubtotal + gearSubtotal + hotelSubtotal + luggageSubtotal) * 100) /
-    100;
+    Math.round(
+      (bikeSubtotal + gearSubtotal + hotelSubtotal + luggageSubtotal + depositEur) * 100
+    ) / 100;
 
   const areHoursSelected = Boolean(pickupTime && returnTime);
   const areHoursConfirmed = areHoursSelected;
@@ -915,6 +934,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
       customerEmail: customerEmail.trim(),
       customerPhone: customerPhone.trim(),
       licenseNumber: licenseNumber.trim().toUpperCase(),
+      depositEur,
       totalEur,
     };
 
@@ -954,6 +974,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
           hotelLabel: hotelDisplay,
           paymentMethod: methodDisplay,
           totalEur: baseBooking.totalEur,
+          documentationUploaded: isDriverDocsComplete,
           summaryText: buildRentalSummaryText(baseBooking),
         }),
       });
@@ -993,6 +1014,11 @@ export const RentalModal: React.FC<RentalModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="rental-modal-title"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !showLeaveWarning) {
+            handleRequestClose();
+          }
+        }}
       >
         <div className="relative w-full max-w-5xl bg-[#FAF9F6] border border-black/15 rounded-2xl shadow-[0_28px_70px_-15px_rgba(20,20,19,0.5),0_8px_24px_-6px_rgba(20,20,19,0.22)] overflow-hidden my-auto max-h-[95vh] flex flex-col">
           {/* Modal Header */}
@@ -1045,14 +1071,16 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                   setIsGuidedMode((prev) => !prev);
                   setFormError('');
                 }}
-                className={`h-8 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                className={`h-8 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   isGuidedMode
                     ? 'bg-white border border-black/15 text-[#141413] hover:bg-[#EFECE4] shadow-sm'
-                    : 'bg-[#A8541D] hover:bg-[#8E4516] text-[#FAF9F6] shadow-[0_3px_10px_rgba(168,84,29,0.35)]'
+                    : 'guided-green-cta text-white border border-[#16A34A]/60'
                 }`}
               >
-                <Compass className="w-3.5 h-3.5 shrink-0" />
-                <span>{isGuidedMode ? 'Ver calendario completo' : 'Reserva Guiada'}</span>
+                <Compass className={`w-3.5 h-3.5 shrink-0 relative z-10 ${!isGuidedMode ? 'animate-pulse' : ''}`} />
+                <span className="relative z-10">
+                  {isGuidedMode ? 'Ver calendario completo' : 'Reserva Guiada'}
+                </span>
               </button>
             </div>
           )}
@@ -1323,6 +1351,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                   bikeSubtotal={bikeSubtotal}
                   gearSubtotal={gearSubtotal}
                   hotelSubtotal={hotelSubtotal}
+                  depositEur={depositEur}
                   totalEur={totalEur}
                   customerName={customerName}
                   onChangeCustomerName={setCustomerName}
@@ -1486,6 +1515,11 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                       </div>
                       <span className="text-xs font-mono tabular-nums text-[#615D57]">
                         {rentalDays} {rentalDays === 1 ? 'día' : 'días'} ({rentalDays * 24} h máx.)
+                        {depositEur > 0 && (
+                          <span className="ml-1.5 font-semibold text-[#A8541D]">
+                            · +{LONG_RENTAL_DEPOSIT_EUR} € fianza
+                          </span>
+                        )}
                       </span>
                     </div>
                     <DateRangeCalendar
@@ -2387,10 +2421,33 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                         </span>
                       </div>
 
+                      {depositEur > 0 && (
+                        <div className="flex items-center justify-between px-4 py-2.5 gap-2 bg-[#FDF7E5]">
+                          <div className="min-w-0">
+                            <span className="text-[#141413] font-medium block">
+                              Fianza obligatoria (&gt; {MAX_DAYS_WITHOUT_DEPOSIT} días)
+                            </span>
+                            <span className="text-[10px] text-[#A8541D] block">
+                              Reembolsable tras la devolución sin incidencias
+                            </span>
+                          </div>
+                          <span className="font-mono tabular-nums font-semibold text-[#A8541D] shrink-0">
+                            +{formatEurAmount(depositEur)} €
+                          </span>
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between px-4 py-3 bg-[#EFECE4]">
-                        <span className="text-sm font-semibold text-[#141413]">
-                          Total estimado
-                        </span>
+                        <div>
+                          <span className="text-sm font-semibold text-[#141413] block">
+                            Total estimado
+                          </span>
+                          {depositEur > 0 && (
+                            <span className="text-[10px] text-[#615D57] block">
+                              Incluye {formatEurAmount(depositEur)} € de fianza reembolsable
+                            </span>
+                          )}
+                        </div>
                         <span className="text-xl font-mono font-semibold tabular-nums text-[#A8541D]">
                           {formatEurAmount(totalEur)} €
                         </span>
@@ -2867,16 +2924,19 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                           <span className="text-xs font-medium text-[#141413] leading-snug">
                             {selectedPaymentMethod === 'bizum' ? (
                               <>
-                                Pago Bizum confirmado (<strong>{formatEurAmount(totalEur)} €</strong>)
+                                Pago Bizum confirmado (<strong>{formatEurAmount(totalEur)} €</strong>
+                                {depositEur > 0 ? ` · inc. ${formatEurAmount(depositEur)} € fianza` : ''})
                               </>
                             ) : selectedPaymentMethod === 'paypal' ? (
                               <>
-                                Pago PayPal confirmado (<strong>{formatEurAmount(totalEur)} €</strong>)
+                                Pago PayPal confirmado (<strong>{formatEurAmount(totalEur)} €</strong>
+                                {depositEur > 0 ? ` · inc. ${formatEurAmount(depositEur)} € fianza` : ''})
                               </>
                             ) : (
                               <>
                                 Pago por transferencia confirmado (
-                                <strong>{formatEurAmount(totalEur)} €</strong>)
+                                <strong>{formatEurAmount(totalEur)} €</strong>
+                                {depositEur > 0 ? ` · inc. ${formatEurAmount(depositEur)} € fianza` : ''})
                               </>
                             )}
                           </span>
@@ -2957,27 +3017,32 @@ export const RentalModal: React.FC<RentalModalProps> = ({
             </form>
           )}
 
-          {/* Inline Leave Warning Before Abandoning Unsaved Configurator */}
+          {/* Gentle Leave Confirmation Before Abandoning Reservation */}
           {showLeaveWarning && !confirmedBooking && (
             <div
-              className="absolute inset-0 z-30 flex items-center justify-center bg-[#141413]/55 backdrop-blur-sm p-4"
+              className="absolute inset-0 z-30 flex items-center justify-center bg-[#141413]/35 backdrop-blur-[2px] p-4"
               role="alertdialog"
               aria-modal="true"
               aria-labelledby="leave-warning-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setShowLeaveWarning(false);
+                }
+              }}
             >
-              <div className="w-full max-w-md rounded-2xl bg-white border border-black/12 p-6 shadow-2xl space-y-4">
+              <div className="w-full max-w-md rounded-2xl bg-[#FAF9F6] border border-black/10 p-6 shadow-xl space-y-4">
                 <div className="flex items-start gap-3">
-                  <div className="h-9 w-9 rounded-full bg-[#FDF7E5] border border-[#A8541D]/25 text-[#A8541D] flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-4 h-4" />
+                  <div className="h-9 w-9 rounded-full bg-[#EFECE4] border border-black/8 text-[#A8541D] flex items-center justify-center shrink-0">
+                    <Compass className="w-4 h-4" />
                   </div>
                   <div className="space-y-1">
                     <h3 id="leave-warning-title" className="text-base font-semibold text-[#141413]">
-                      ¿Salir antes de finalizar la reserva?
+                      ¿Realmente quieres abandonar la reserva?
                     </h3>
                     <p className="text-xs text-[#57534E] leading-relaxed">
                       {requiresHotelConfirmation && !hotelReservationConfirmed
-                        ? `Has seleccionado ${activeHotel?.name}, pero todavía no has marcado el check de confirmación de reserva del hotel ni finalizado el pago. Sin confirmar el hotel no se completa la reserva.`
-                        : 'Tienes cambios pendientes en tu escapada que todavía no se han confirmado ni pagado. Si sales ahora perderás esta configuración.'}
+                        ? `Aún queda confirmar la habitación en ${activeHotel?.name} y completar el último paso. Puedes continuar tranquilamente donde lo dejaste o salir si prefieres volver más tarde.`
+                        : 'Todavía no has finalizado tu reserva. Puedes continuar ahora donde lo dejaste o salir sin compromiso cuando quieras.'}
                     </p>
                   </div>
                 </div>
@@ -2990,9 +3055,9 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                       setShowLeaveWarning(false);
                       onClose();
                     }}
-                    className="min-h-[40px] px-4 py-2 rounded-full border border-black/15 text-xs font-medium text-[#615D57] hover:text-[#141413] hover:bg-[#FAF9F6] transition-colors"
+                    className="min-h-[38px] px-4 py-2 rounded-full border border-black/15 bg-white text-xs font-medium text-[#615D57] hover:text-[#141413] hover:bg-[#F3EFE6] transition-colors cursor-pointer"
                   >
-                    Salir sin guardar
+                    Sí, abandonar
                   </button>
                   <button
                     type="button"
@@ -3005,9 +3070,9 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                         });
                       }
                     }}
-                    className="min-h-[40px] px-5 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold transition-colors"
+                    className="min-h-[38px] px-5 py-2 rounded-full bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold transition-colors shadow-sm cursor-pointer"
                   >
-                    Seguir y confirmar reserva
+                    Seguir con mi reserva
                   </button>
                 </div>
               </div>
@@ -3061,6 +3126,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
         returnTime={returnTime}
         customerName={customerName}
         licenseNumber={licenseNumber}
+        depositEur={depositEur}
         totalEur={totalEur}
         documentation={documentation}
         onChangeDocumentation={setDocumentation}

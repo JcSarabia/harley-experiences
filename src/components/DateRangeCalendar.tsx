@@ -1,5 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
+import {
+  LONG_RENTAL_DEPOSIT_EUR,
+  MAX_DAYS_WITHOUT_DEPOSIT,
+} from '../data/catalog';
 
 interface DateRangeCalendarProps {
   selectedDates: string[];
@@ -49,6 +53,23 @@ export function addDaysIso(iso: string, offsetDays: number): string {
   const d = parseIsoDate(iso);
   d.setDate(d.getDate() + offsetDays);
   return formatIsoDate(d);
+}
+
+export function buildContiguousDateRange(startIso: string, endIso: string): string[] {
+  if (!startIso || !endIso) return [];
+  const start = parseIsoDate(startIso);
+  const end = parseIsoDate(endIso);
+  if (end.getTime() < start.getTime()) return [];
+
+  const range: string[] = [];
+  const cursor = new Date(start);
+  let guard = 0;
+  while (cursor.getTime() <= end.getTime() && guard < 366) {
+    range.push(formatIsoDate(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+    guard += 1;
+  }
+  return range;
 }
 
 export function diffDaysInclusive(startIso: string, endIso: string): number {
@@ -114,18 +135,42 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
     now.setHours(0, 0, 0, 0);
     return now;
   }, []);
+  const todayIso = useMemo(() => formatIsoDate(today), [today]);
 
-  const sortedDates = useMemo(() => [...selectedDates].sort(), [selectedDates]);
+  const sortedDates = useMemo(() => {
+    const raw = [...selectedDates].sort();
+    if (raw.length <= 1) return raw;
+    return buildContiguousDateRange(raw[0], raw[raw.length - 1]);
+  }, [selectedDates]);
   const selectedSet = useMemo(() => new Set(sortedDates), [sortedDates]);
+  const rangeStartIso = sortedDates[0] || '';
+  const rangeEndIso = sortedDates[sortedDates.length - 1] || '';
 
-  const [viewMonth, setViewMonth] = useState<Date>(
-    () => new Date(today.getFullYear(), today.getMonth(), 1)
-  );
+  const [viewMonth, setViewMonth] = useState<Date>(() => {
+    if (selectedDates.length > 0) {
+      const first = parseIsoDate([...selectedDates].sort()[0]);
+      if (
+        first.getFullYear() > today.getFullYear() ||
+        (first.getFullYear() === today.getFullYear() && first.getMonth() >= today.getMonth())
+      ) {
+        return new Date(first.getFullYear(), first.getMonth(), 1);
+      }
+    }
+    return new Date(today.getFullYear(), today.getMonth(), 1);
+  });
   const [hoveredCell, setHoveredCell] = useState<{
     iso: string;
     dayName: string;
-    priceEur: number;
+    priceEur: number | null;
   } | null>(null);
+
+  const previewDates = useMemo(() => {
+    if (sortedDates.length !== 1 || !hoveredCell) return [];
+    const anchor = sortedDates[0];
+    if (hoveredCell.iso <= anchor) return [];
+    return buildContiguousDateRange(anchor, hoveredCell.iso);
+  }, [sortedDates, hoveredCell]);
+  const previewRangeSet = useMemo(() => new Set(previewDates), [previewDates]);
 
   const year = viewMonth.getFullYear();
   const month = viewMonth.getMonth();
@@ -152,12 +197,27 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
     return cells;
   }, [year, month, today]);
 
-  const handleDayToggle = (iso: string) => {
-    if (selectedSet.has(iso)) {
-      onChangeSelectedDates(sortedDates.filter((d) => d !== iso));
-    } else {
-      onChangeSelectedDates([...sortedDates, iso].sort());
+  const handleDaySelect = (iso: string) => {
+    // Strict contiguous range selection: never allow gaps between selected days.
+    if (sortedDates.length === 0) {
+      onChangeSelectedDates([iso]);
+      return;
     }
+
+    if (sortedDates.length === 1) {
+      const anchor = sortedDates[0];
+      if (iso === anchor) {
+        onChangeSelectedDates([]);
+      } else if (iso > anchor) {
+        onChangeSelectedDates(buildContiguousDateRange(anchor, iso));
+      } else {
+        onChangeSelectedDates([iso]);
+      }
+      return;
+    }
+
+    // A multi-day contiguous range is already active: clicking starts a fresh selection at `iso`.
+    onChangeSelectedDates([iso]);
   };
 
   const canGoPrev =
@@ -196,11 +256,11 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-3 rounded bg-[#141413] inline-block shrink-0" />
-            <strong className="text-[#141413] font-medium">En negro: sí alquilar</strong>
+            <strong className="text-[#141413] font-medium">En negro: días consecutivos</strong>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3 h-3 rounded bg-white border border-black/25 inline-block shrink-0" />
-            <span>Sin color: no seleccionado</span>
+            <span>Sin color: disponible</span>
           </span>
         </div>
         {sortedDates.length > 0 && (
@@ -232,6 +292,11 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
               return <div key={`empty-${index}`} className="h-9" />;
             }
             const isSelected = selectedSet.has(cell.iso);
+            const isRangeEndpoint =
+              isSelected && (cell.iso === rangeStartIso || cell.iso === rangeEndIso);
+            const isRangeMiddle = isSelected && !isRangeEndpoint;
+            const isInPreview = !isSelected && previewRangeSet.has(cell.iso);
+            const isToday = cell.iso === todayIso;
             const dayPrice = getDayPriceEur ? getDayPriceEur(cell.iso) : null;
             const dayName = WEEKDAY_SHORT_ES[parseIsoDate(cell.iso).getDay()];
 
@@ -241,25 +306,31 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
                   type="button"
                   disabled={cell.isPast}
                   aria-pressed={isSelected}
-                  onClick={() => handleDayToggle(cell.iso)}
+                  onClick={() => handleDaySelect(cell.iso)}
                   onMouseEnter={() => {
-                    if (!cell.isPast && dayPrice !== null) {
+                    if (!cell.isPast) {
                       setHoveredCell({ iso: cell.iso, dayName, priceEur: dayPrice });
                     }
                   }}
                   onMouseLeave={() => setHoveredCell(null)}
                   onFocus={() => {
-                    if (!cell.isPast && dayPrice !== null) {
+                    if (!cell.isPast) {
                       setHoveredCell({ iso: cell.iso, dayName, priceEur: dayPrice });
                     }
                   }}
                   onBlur={() => setHoveredCell(null)}
-                  className={`w-full h-9 rounded-lg text-xs font-mono tabular-nums border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[#A8541D] ${
+                  className={`relative w-full h-9 rounded-lg text-xs font-mono tabular-nums border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[#A8541D] ${
                     cell.isPast
                       ? 'border-transparent text-[#C4BFB5] cursor-not-allowed'
-                      : isSelected
+                      : isRangeEndpoint
                         ? 'bg-[#141413] border-[#141413] text-[#FAF9F6] font-semibold shadow-sm'
-                        : 'bg-white border-black/10 text-[#141413] hover:border-black/35 hover:bg-[#FAF9F6]'
+                        : isRangeMiddle
+                          ? 'bg-[#2C2A27] border-[#2C2A27] text-[#FAF9F6] font-medium'
+                          : isInPreview
+                            ? 'bg-[#F5E7D6] border-[#A8541D]/45 text-[#141413] font-medium'
+                            : isToday
+                              ? 'bg-white border-[#A8541D]/45 text-[#141413] font-semibold hover:bg-[#FAF9F6]'
+                              : 'bg-white border-black/10 text-[#141413] hover:border-black/35 hover:bg-[#FAF9F6]'
                   }`}
                 >
                   {cell.day}
@@ -284,32 +355,69 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#615D57]">
           {sortedDates.length === 0 ? (
             <span>
-              Haz clic sobre cada día en el calendario para marcarlo en{' '}
-              <strong className="text-[#141413]">negro</strong> (días a alquilar).
+              <strong className="text-[#141413]">1.º</strong> Pulsa el día de inicio y{' '}
+              <strong className="text-[#141413]">2.º</strong> pulsa el día de fin: todos los días intermedios quedan marcados seguidos, sin huecos.
             </span>
+          ) : sortedDates.length === 1 ? (
+            <>
+              <span>
+                Inicio:{' '}
+                <strong className="text-[#141413] font-mono tabular-nums">
+                  {formatDateSpanish(sortedDates[0])}
+                </strong>{' '}
+                · Pulsa un día posterior para marcar el tramo seguido (o deja 1 día).
+              </span>
+              {previewDates.length > 1 && (
+                <span className="font-mono tabular-nums font-semibold text-[#A8541D]">
+                  Vista previa: {previewDates.length} días seguidos
+                  {previewDates.length > MAX_DAYS_WITHOUT_DEPOSIT
+                    ? ` (+${LONG_RENTAL_DEPOSIT_EUR} € fianza)`
+                    : ''}
+                </span>
+              )}
+            </>
           ) : (
             <>
               <span>
-                Días marcados:{' '}
+                Días consecutivos:{' '}
                 <strong className="text-[#141413] font-mono tabular-nums">
-                  {sortedDates.length} {sortedDates.length === 1 ? 'día' : 'días'}
+                  {sortedDates.length} días seguidos
                 </strong>
+                <span className="text-[#78746D]"> · Pulsa otro día para cambiar el inicio</span>
               </span>
-              <span className="font-mono tabular-nums text-[#141413]">
-                {sortedDates.length === 1
-                  ? formatDateSpanish(sortedDates[0])
-                  : `${formatDateSpanish(sortedDates[0])} → ${formatDateSpanish(
-                      sortedDates[sortedDates.length - 1]
-                    )}`}
+              <span className="font-mono tabular-nums font-semibold text-[#141413]">
+                {formatDateSpanish(sortedDates[0])} →{' '}
+                {formatDateSpanish(sortedDates[sortedDates.length - 1])}
               </span>
             </>
           )}
         </div>
 
-        {(pricingLegend || hoveredCell) && (
+        {sortedDates.length > MAX_DAYS_WITHOUT_DEPOSIT ? (
+          <div className="flex items-start gap-2 rounded-lg bg-[#FDF7E5] border border-[#A8541D]/35 px-3 py-2 text-[11px] text-[#141413]">
+            <ShieldCheck className="w-4 h-4 text-[#A8541D] shrink-0 mt-0.5" />
+            <div className="leading-snug">
+              <strong className="text-[#A8541D]">
+                Reserva de {sortedDates.length} días · Fianza obligatoria de{' '}
+                {LONG_RENTAL_DEPOSIT_EUR} €:
+              </strong>{' '}
+              no se pueden reservar más de {MAX_DAYS_WITHOUT_DEPOSIT} días sin fianza. Se añadirá
+              en el desglose del proceso de reserva y es reembolsable al devolver la moto sin
+              incidencias.
+            </div>
+          </div>
+        ) : (
+          <p className="text-[11px] text-[#78746D]">
+            Hasta {MAX_DAYS_WITHOUT_DEPOSIT} días: sin fianza · Más de{' '}
+            {MAX_DAYS_WITHOUT_DEPOSIT} días: requiere fianza reembolsable de{' '}
+            {LONG_RENTAL_DEPOSIT_EUR} €.
+          </p>
+        )}
+
+        {(pricingLegend || (hoveredCell && hoveredCell.priceEur !== null)) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F4EF] px-2.5 py-1.5 text-[11px] text-[#57534E]">
             <span>{pricingLegend}</span>
-            {hoveredCell && (
+            {hoveredCell && hoveredCell.priceEur !== null && (
               <span className="font-mono tabular-nums font-semibold text-[#A8541D]">
                 {hoveredCell.dayName} {formatDateSpanish(hoveredCell.iso)}:{' '}
                 {formatTooltipPrice(hoveredCell.priceEur)}

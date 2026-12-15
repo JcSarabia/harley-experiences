@@ -43,6 +43,7 @@ interface StoredReservation {
   managementStatus: ManagementStatus;
   emailStatus: EmailDeliveryStatus;
   summaryText: string;
+  documentationUploaded?: boolean;
   notes?: string;
   photos?: StoredPhoto[];
 }
@@ -121,12 +122,38 @@ interface StoredAnalyticsStore {
   clicks: StoredHeatmapClick[];
 }
 
+interface StoredClientContract {
+  id: string;
+  createdAt: string;
+  clientName: string;
+  idDocument: string;
+  driverLicense: string;
+  birthDate?: string;
+  address?: string;
+  phone: string;
+  email?: string;
+  vehicleName: string;
+  licensePlate: string;
+  insuranceCompany?: string;
+  insurancePolicy?: string;
+  pickupLocation?: string;
+  rentalDatesLabel?: string;
+  notes?: string;
+  pdfFileName: string;
+  storedPdfFile: string;
+  pdfSizeBytes: number;
+  hasPdf: boolean;
+}
+
 const PORT = Number(process.env.PORT || 3000);
 const SECURE_STORE_DIR = path.resolve(process.cwd(), '.reservas-seguras');
 const BOOKINGS_FILE = path.resolve(SECURE_STORE_DIR, 'bookings.json');
 const REVIEWS_FILE = path.resolve(SECURE_STORE_DIR, 'reviews.json');
 const ANALYTICS_FILE = path.resolve(SECURE_STORE_DIR, 'analytics.json');
 const ADMIN_FILE = path.resolve(SECURE_STORE_DIR, 'admin.json');
+const CONTRACTS_FILE = path.resolve(SECURE_STORE_DIR, 'contracts.json');
+const CONTRACTS_DIR = path.resolve(SECURE_STORE_DIR, 'contracts');
+const SEED_CONTRACTS_DIR = path.resolve(process.cwd(), 'private-contracts');
 const SESSION_SECRET =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
@@ -236,6 +263,55 @@ const ensureSecureStore = (): void => {
       }
     );
   }
+  if (!fs.existsSync(CONTRACTS_DIR)) {
+    fs.mkdirSync(CONTRACTS_DIR, { recursive: true, mode: 0o700 });
+  }
+  if (!fs.existsSync(CONTRACTS_FILE)) {
+    const initialContracts: StoredClientContract[] = [];
+    const seedPdfSource = path.resolve(
+      SEED_CONTRACTS_DIR,
+      'Contrato_de_Alquiler_-_H_Experiences_f1994757.pdf'
+    );
+    if (
+      seedPdfSource.startsWith(SEED_CONTRACTS_DIR + path.sep) &&
+      fs.existsSync(seedPdfSource)
+    ) {
+      const targetPdfName = 'CTR-IGNAT-7357GRV.pdf';
+      const targetPdfPath = path.resolve(CONTRACTS_DIR, targetPdfName);
+      if (targetPdfPath.startsWith(CONTRACTS_DIR + path.sep)) {
+        fs.copyFileSync(seedPdfSource, targetPdfPath);
+        fs.chmodSync(targetPdfPath, 0o600);
+        const stat = fs.statSync(targetPdfPath);
+        initialContracts.push({
+          id: 'CTR-IGNAT-7357GRV',
+          createdAt: '2026-12-14T19:29:00.000Z',
+          clientName: 'Ignat Arnold Attila',
+          idDocument: '546802VE',
+          driverLicense: 'M00642933S',
+          birthDate: '01/10/1997',
+          address: 'C. Alcalde Manuel Catalán Chana, 11, 03503 Benidorm, Alicante',
+          phone: '+36 202900676',
+          email: '',
+          vehicleName: 'Harley-Davidson Sportster 883 Iron',
+          licensePlate: '7357 GRV',
+          insuranceCompany: 'Allianz',
+          insurancePolicy: '55116793',
+          pickupLocation: 'Ibi (Alicante)',
+          rentalDatesLabel: 'Contrato bilingüe ES/EN (6 páginas)',
+          notes:
+            'Contrato de Arrendamiento / Vehicle Rental Agreement con condiciones generales, tarifas por día y anexo de equipamiento.',
+          pdfFileName: 'Contrato_de_Alquiler_-_H_Experiences.pdf',
+          storedPdfFile: targetPdfName,
+          pdfSizeBytes: stat.size,
+          hasPdf: true,
+        });
+      }
+    }
+    fs.writeFileSync(CONTRACTS_FILE, JSON.stringify(initialContracts, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+  }
 };
 
 const assertInsideStore = (targetPath: string): void => {
@@ -277,6 +353,22 @@ const readReviews = (): StoredReview[] => {
   } catch {
     return [];
   }
+};
+
+const readContracts = (): StoredClientContract[] => {
+  ensureSecureStore();
+  try {
+    const raw = fs.readFileSync(CONTRACTS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredClientContract[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const toPublicContractDto = (item: StoredClientContract) => {
+  const { storedPdfFile: _omitted, ...safe } = item;
+  return safe;
 };
 
 const readAnalytics = (): StoredAnalyticsStore => {
@@ -859,6 +951,18 @@ const sendReservationEmail = async (
     });
 
     const isOwnerDossier = booking.kind === 'owner';
+    const isMissingRentalDocs =
+      booking.kind === 'rental' && booking.documentationUploaded === false;
+    const missingDocsNotePlain = isMissingRentalDocs
+      ? `\nNOTA IMPORTANTE — DOCUMENTACIÓN PENDIENTE:\nHas completado la reserva sin subir todavía tu documentación (DNI por ambas caras y permiso de conducir vigente). Hasta que no subas tu documentación, no podrás disfrutar de la reserva en el día seleccionado (${booking.dateRangeLabel || 'fecha reservada'}), donde además deberás mostrar la documentación original para verificar tu identidad.\n`
+      : '';
+    const missingDocsNoticeHtml = isMissingRentalDocs
+      ? `<div style="margin-top: 16px; padding: 14px 16px; background: #FEF2F2; border: 1px solid #FECACA; border-left: 4px solid #DC2626; border-radius: 8px; color: #7F1D1D; font-size: 13px; line-height: 1.55;">
+           <strong>Nota importante — Documentación pendiente:</strong><br/>
+           Has realizado tu reserva sin subir todavía tu documentación (DNI por ambas caras y permiso de conducir vigente). <strong>Hasta que no subas tu documentación, no podrás disfrutar de la reserva en el día seleccionado (${escapeHtml(booking.dateRangeLabel || 'fecha reservada')})</strong>, donde además deberás mostrar la <strong>documentación original</strong> para verificar tu identidad en la entrega de la motocicleta.
+         </div>`
+      : '';
+
     const subject = isOwnerDossier
       ? `Dossier y condiciones generales Pon tu Moto (${booking.id}) — Harley Experiences`
       : `Confirmación de reserva ${booking.id} — Harley Experiences`;
@@ -886,6 +990,7 @@ const sendReservationEmail = async (
             <tr><td style="padding: 8px 12px; border-bottom: 1px solid #eee; color: #615D57;">${isOwnerDossier ? 'Modalidad' : 'Método de pago'}</td><td style="padding: 8px 12px; border-bottom: 1px solid #eee;">${escapeHtml(booking.paymentMethod)}</td></tr>
             <tr><td style="padding: 8px 12px; color: #615D57;">${isOwnerDossier ? 'Tarifa diaria propuesta' : 'Importe total'}</td><td style="padding: 8px 12px; color: #A8541D;"><strong>${escapeHtml(String(booking.totalEur))} €</strong></td></tr>
           </table>
+          ${missingDocsNoticeHtml}
           <pre style="margin-top: 16px; white-space: pre-wrap; font-family: inherit; font-size: 12px; background: #fff; border: 1px solid #e5e0d5; padding: 12px; border-radius: 8px;">${escapeHtml(booking.summaryText)}</pre>
           <p style="font-size: 12px; color: #615D57; margin-bottom: 0;">¿Dudas? Escríbenos por WhatsApp al <strong>672 004 671</strong>.</p>
         </div>
@@ -930,7 +1035,7 @@ const sendReservationEmail = async (
         to: booking.customerEmail,
         bcc: smtp.ownerEmail || undefined,
         subject,
-        text: `¡Gracias por tu reserva, ${booking.customerName}!\n\nReferencia: ${booking.id}\n${booking.summaryText}\n\nWhatsApp atención al cliente: 672 004 671`,
+        text: `¡Gracias por tu reserva, ${booking.customerName}!\n\nReferencia: ${booking.id}${missingDocsNotePlain}\n${booking.summaryText}\n\nWhatsApp atención al cliente: 672 004 671`,
         html: htmlSummary,
         attachments,
       });
@@ -1068,6 +1173,10 @@ async function startServer(): Promise<void> {
     const summaryText = cleanStr(body.summaryText, 3000);
     const notes = cleanStr(body.notes, 600);
     const totalEur = Number(body.totalEur);
+    const documentationUploaded =
+      typeof body.documentationUploaded === 'boolean'
+        ? body.documentationUploaded
+        : undefined;
 
     if (
       !customerName ||
@@ -1114,6 +1223,7 @@ async function startServer(): Promise<void> {
       managementStatus: 'pendiente-verificacion',
       emailStatus: 'pending_smtp_config',
       summaryText,
+      documentationUploaded,
       notes: notes || undefined,
       photos: photos.length > 0 ? photos : undefined,
     };
@@ -1298,6 +1408,164 @@ async function startServer(): Promise<void> {
       `attachment; filename="reservas-harley-experiences.csv"`
     );
     res.send(csv);
+  });
+
+  app.get('/api/admin/contracts', requireAdminAuth, (_req: Request, res: Response) => {
+    const contracts = readContracts().map(toPublicContractDto);
+    res.json({ contracts });
+  });
+
+  app.get('/api/admin/contracts/:id/pdf', requireAdminAuth, (req: Request, res: Response) => {
+    const id = cleanStr(req.params.id, 40).replace(/[^A-Za-z0-9_-]/g, '');
+    if (!id) {
+      res.status(400).json({ error: 'Identificador de contrato no válido.' });
+      return;
+    }
+    const contract = readContracts().find((c) => c.id === id);
+    if (!contract || !contract.hasPdf || !contract.storedPdfFile) {
+      res.status(404).json({ error: 'PDF de contrato no encontrado.' });
+      return;
+    }
+    const safeBase = path.basename(contract.storedPdfFile);
+    const pdfPath = path.resolve(CONTRACTS_DIR, safeBase);
+    if (!pdfPath.startsWith(CONTRACTS_DIR + path.sep) || !fs.existsSync(pdfPath)) {
+      res.status(404).json({ error: 'Archivo PDF no disponible en almacenamiento seguro.' });
+      return;
+    }
+    const download = req.query.download === '1';
+    const safeOutName =
+      contract.pdfFileName.replace(/[^A-Za-z0-9_.-]/g, '_') || `${contract.id}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${download ? 'attachment' : 'inline'}; filename="${safeOutName}"`
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(pdfPath);
+  });
+
+  app.post('/api/admin/contracts', requireAdminAuth, (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Datos de contrato no válidos.' });
+      return;
+    }
+
+    const clientName = cleanStr(body.clientName, 120);
+    if (!clientName) {
+      res.status(400).json({ error: 'El nombre del cliente es obligatorio.' });
+      return;
+    }
+
+    const id = `CTR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const idDocument = cleanStr(body.idDocument, 40) || 'No indicado';
+    const driverLicense = cleanStr(body.driverLicense, 40) || 'No indicado';
+    const birthDate = cleanStr(body.birthDate, 32);
+    const address = cleanStr(body.address, 200);
+    const phone = cleanStr(body.phone, 40) || 'No indicado';
+    const email = cleanStr(body.email, 160);
+    const vehicleName =
+      cleanStr(body.vehicleName, 120) || 'Harley-Davidson Sportster 883 Iron';
+    const licensePlate = cleanStr(body.licensePlate, 30) || '7357 GRV';
+    const insuranceCompany = cleanStr(body.insuranceCompany, 60) || 'Allianz';
+    const insurancePolicy = cleanStr(body.insurancePolicy, 60) || '55116793';
+    const pickupLocation = cleanStr(body.pickupLocation, 100) || 'Ibi (Alicante)';
+    const rentalDatesLabel = cleanStr(body.rentalDatesLabel, 120);
+    const notes = cleanStr(body.notes, 1000);
+
+    let hasPdf = false;
+    let storedPdfFile = '';
+    let pdfFileName = '';
+    let pdfSizeBytes = 0;
+
+    const rawPdfData = typeof body.pdfBase64 === 'string' ? body.pdfBase64.trim() : '';
+    if (rawPdfData) {
+      const stripped = rawPdfData.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, '');
+      if (!/^[A-Za-z0-9+/=\s]+$/.test(stripped)) {
+        res.status(400).json({ error: 'El archivo PDF adjunto no es válido.' });
+        return;
+      }
+      const pdfBuf = Buffer.from(stripped, 'base64');
+      if (pdfBuf.length < 16 || pdfBuf.length > 10 * 1024 * 1024) {
+        res.status(400).json({
+          error: 'El archivo PDF debe tener un tamaño válido de hasta 10 MB.',
+        });
+        return;
+      }
+      if (pdfBuf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+        res.status(400).json({
+          error: 'Solo se admiten archivos PDF auténticos (.pdf).',
+        });
+        return;
+      }
+
+      const rawName = cleanStr(body.pdfFileName, 120) || `${id}.pdf`;
+      const sanitizedName = rawName.replace(/[^A-Za-z0-9_.-]/g, '_');
+      pdfFileName = sanitizedName.toLowerCase().endsWith('.pdf')
+        ? sanitizedName
+        : `${sanitizedName}.pdf`;
+      storedPdfFile = `${id}.pdf`;
+      const targetPdfPath = path.resolve(CONTRACTS_DIR, storedPdfFile);
+      assertInsideStore(targetPdfPath);
+      fs.writeFileSync(targetPdfPath, pdfBuf, { mode: 0o600 });
+      hasPdf = true;
+      pdfSizeBytes = pdfBuf.length;
+    }
+
+    const record: StoredClientContract = {
+      id,
+      createdAt: new Date().toISOString(),
+      clientName,
+      idDocument,
+      driverLicense,
+      birthDate: birthDate || undefined,
+      address: address || undefined,
+      phone,
+      email: email || undefined,
+      vehicleName,
+      licensePlate,
+      insuranceCompany,
+      insurancePolicy,
+      pickupLocation,
+      rentalDatesLabel: rentalDatesLabel || undefined,
+      notes: notes || undefined,
+      pdfFileName: pdfFileName || 'Sin archivo PDF',
+      storedPdfFile,
+      pdfSizeBytes,
+      hasPdf,
+    };
+
+    const current = readContracts();
+    current.unshift(record);
+    atomicWriteJson(CONTRACTS_FILE, current);
+
+    res.status(201).json({ contract: toPublicContractDto(record) });
+  });
+
+  app.delete('/api/admin/contracts/:id', requireAdminAuth, (req: Request, res: Response) => {
+    const id = cleanStr(req.params.id, 40).replace(/[^A-Za-z0-9_-]/g, '');
+    const current = readContracts();
+    const target = current.find((c) => c.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Contrato no encontrado.' });
+      return;
+    }
+    const next = current.filter((c) => c.id !== id);
+    atomicWriteJson(CONTRACTS_FILE, next);
+
+    if (target.storedPdfFile) {
+      const pdfPath = path.resolve(CONTRACTS_DIR, path.basename(target.storedPdfFile));
+      if (pdfPath.startsWith(CONTRACTS_DIR + path.sep) && fs.existsSync(pdfPath)) {
+        try {
+          fs.unlinkSync(pdfPath);
+        } catch {
+          // Non-fatal cleanup error
+        }
+      }
+    }
+
+    res.json({ ok: true });
   });
 
   app.get('/api/reviews', (_req: Request, res: Response) => {
