@@ -756,10 +756,10 @@ export default function App() {
                                 openEventsForType(activeHeroSlide.eventTypeValue);
                               }
                             }}
-                            className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                            className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 backdrop-blur-md ${
                               isComingSoonSlide
-                                ? 'bg-white/20 text-[#FAF9F6] border border-white/25 cursor-not-allowed backdrop-blur-sm'
-                                : 'bg-[#FAF9F6] hover:bg-white text-[#141413]'
+                                ? 'bg-[#141413]/45 text-[#FAF9F6]/70 border border-white/20 cursor-not-allowed'
+                                : 'bg-[#141413]/55 hover:bg-[#141413]/80 text-[#FF7A1F] hover:text-[#FF8C38] border border-[#FF6400]/45 hover:border-[#FF6400]/80 shadow-[0_4px_14px_rgba(0,0,0,0.28)]'
                             }`}
                           >
                             {activeHeroSlide.ctaLabel}
@@ -810,7 +810,7 @@ export default function App() {
               <div className="space-y-2 max-w-xl">
                 <p className="text-xs text-[#A8541D] font-medium">01. Harley 883 Iron</p>
                 <h2 className="font-serif font-semibold text-3xl sm:text-4xl text-[#141413]">
-                  Harley-Davidson 883 Iron
+                  Harley Davidson <span className="text-[#FF6400]">883</span> Iron
                 </h2>
                 <p className="text-sm text-[#57534E] leading-relaxed">
                   Descubre nuestra Harley 883 Iron custom, consulta su ficha con galería de fotos,
@@ -1502,9 +1502,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openEventsForType(null)}
-                className="min-h-[48px] px-6 py-3 rounded-full bg-[#FDF7E5] hover:bg-white text-[#141413] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+                className="min-h-[48px] px-6 py-3 rounded-full bg-[#141413]/55 hover:bg-[#141413]/85 text-[#FF7A1F] hover:text-[#FF8C38] border border-[#FF6400]/45 hover:border-[#FF6400]/80 backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.28)] text-sm font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 self-start lg:self-auto"
               >
-                <UserCheck className="w-4 h-4 text-[#A8541D]" />
+                <UserCheck className="w-4 h-4 text-[#FF7A1F]" />
                 <span>Configurar Evento a Medida</span>
               </button>
             </div>
@@ -1593,7 +1593,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => openEventsForType(cat.eventTypeValue)}
-                        className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#FDF7E5] hover:bg-white text-[#141413] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+                        className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#141413]/55 hover:bg-[#141413]/85 text-[#FF7A1F] hover:text-[#FF8C38] border border-[#FF6400]/45 hover:border-[#FF6400]/80 backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.28)] text-xs font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 self-start lg:self-auto"
                       >
                         <span>{cat.ctaLabel}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
@@ -2072,7 +2072,7 @@ export default function App() {
                         openRentalForBike(firstAvailableBike?.id || null);
                       }
                     }}
-                    className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#FDF7E5] hover:bg-white text-[#141413] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#141413]/55 hover:bg-[#141413]/85 text-[#FF7A1F] hover:text-[#FF8C38] border border-[#FF6400]/45 hover:border-[#FF6400]/80 backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.28)] text-xs font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0"
                   >
                     <span>{lightboxPhoto.ctaLabel}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
