@@ -38,6 +38,7 @@ export interface HotelPhoto {
   src: string;
   alt: string;
   caption: string;
+  fullFrame?: boolean;
 }
 
 export interface HotelOption {

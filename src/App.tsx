@@ -87,7 +87,7 @@ export default function App() {
     eventTypeValue?: string;
     hotelId?: string;
     ctaLabel?: string;
-    photos?: { src: string; alt: string; caption: string }[];
+    photos?: { src: string; alt: string; caption: string; fullFrame?: boolean }[];
     activeIndex?: number;
     hideWatermark?: boolean;
   } | null>(null);
@@ -505,14 +505,18 @@ export default function App() {
               href="#harley-883-iron"
               className="px-2 py-1 hover:text-[#A8541D] transition-colors whitespace-nowrap shrink-0"
             >
-              Harley 883 Iron
+              Harley <span className="text-[#FF6400]">883</span> Iron
             </a>
             <span className="h-3.5 w-px bg-black/15" aria-hidden="true" />
             <a
               href="#escapadas"
-              className="px-2 py-1 hover:text-[#A8541D] transition-colors whitespace-nowrap shrink-0"
+              className="px-2 py-1 font-logo font-extrabold lowercase tracking-tight text-[17px] sm:text-[19px] leading-none text-[#FF6400] hover:text-[#A8541D] transition-colors whitespace-nowrap shrink-0"
             >
-              Escapadas
+              exper
+              <span className="inline-block leading-[1.25] bg-[linear-gradient(to_bottom,#141413_0%,#141413_30%,#FF6400_30.5%,#FF6400_100%)] bg-clip-text text-transparent">
+                i
+              </span>
+              ences
             </a>
             <span className="h-3.5 w-px bg-black/15" aria-hidden="true" />
             <a
@@ -585,7 +589,7 @@ export default function App() {
                       onClick={scrollToEscapadas}
                       className="min-h-[48px] px-7 py-3 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-sm font-semibold inline-flex items-center gap-2.5 transition-colors whitespace-nowrap shrink-0 shadow-[0_2px_10px_rgba(20,20,19,0.16)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8541D]"
                     >
-                      <Compass className="w-4 h-4 text-[#FAF9F6]" />
+                      <Compass className="w-4 h-4 text-[#FF6400]" />
                       <span>Escapadas</span>
                     </button>
 
@@ -941,8 +945,6 @@ export default function App() {
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[#615D57] tabular-nums">
                           <span>{bike.displacementCc} cc</span>
                           <span aria-hidden="true">·</span>
-                          <span>{bike.year}</span>
-                          <span aria-hidden="true">·</span>
                           <span>
                             {bike.seats} {bike.seats === 1 ? 'plaza' : 'plazas'}
                           </span>
@@ -1112,8 +1114,6 @@ export default function App() {
                           <div className="flex items-center gap-2 text-xs text-[#615D57] tabular-nums">
                             <span>{bike.displacementCc} cc</span>
                             <span aria-hidden="true">·</span>
-                            <span>{bike.year}</span>
-                            <span aria-hidden="true">·</span>
                             <span>
                               {bike.seats} {bike.seats === 1 ? 'plaza' : 'plazas'}
                             </span>
@@ -1280,13 +1280,27 @@ export default function App() {
                       className="rounded-2xl bg-white border border-black/10 overflow-hidden flex flex-col justify-between shadow-[0_2px_10px_rgba(20,20,19,0.05)] transition-transform duration-150 hover:-translate-y-0.5"
                     >
                       <div>
-                        <div className="relative aspect-[16/10] w-full bg-[#1B1A18] overflow-hidden group">
+                        <div
+                          className={`relative aspect-[16/10] w-full overflow-hidden group ${
+                            activePhoto.fullFrame ? 'bg-white' : 'bg-[#1B1A18]'
+                          }`}
+                        >
                           <SafeImage
                             src={activePhoto.src}
                             alt={activePhoto.alt}
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+                            className={`w-full h-full transition-transform duration-500 ${
+                              activePhoto.fullFrame
+                                ? 'object-contain object-center px-6 pt-10 pb-7 group-hover:scale-[1.01]'
+                                : 'object-cover group-hover:scale-[1.02]'
+                            }`}
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#141413]/85 via-transparent to-black/15 pointer-events-none" />
+                          <div
+                            className={`pointer-events-none ${
+                              activePhoto.fullFrame
+                                ? 'absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#141413]/75 to-transparent'
+                                : 'absolute inset-0 bg-gradient-to-t from-[#141413]/85 via-transparent to-black/15'
+                            }`}
+                          />
 
                           <div className="absolute top-3 left-3 max-w-[65%] px-3 py-1 rounded-full bg-[#141413]/75 backdrop-blur-sm text-[#FAF9F6] text-[11px] font-medium flex items-center gap-1.5">
                             <MapPin className="w-3 h-3 text-[#E5B88B] shrink-0" />
@@ -1933,7 +1947,11 @@ export default function App() {
                 </span>
               )}
 
-              <div className="relative bg-[#141413] max-h-[64vh] flex items-center justify-center overflow-hidden">
+              <div
+                className={`relative max-h-[64vh] flex items-center justify-center overflow-hidden ${
+                  currentModalPhoto.fullFrame ? 'bg-white p-6 sm:p-10' : 'bg-[#141413]'
+                }`}
+              >
                 <SafeImage
                   src={currentModalPhoto.src}
                   alt={currentModalPhoto.alt}

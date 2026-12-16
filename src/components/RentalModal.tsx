@@ -2047,13 +2047,27 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                           };
                           return (
                             <div className="rounded-xl bg-white border border-black/10 overflow-hidden">
-                              <div className="relative aspect-[16/9] w-full bg-[#1B1A18] overflow-hidden">
+                              <div
+                                className={`relative aspect-[16/9] w-full overflow-hidden ${
+                                  currentPhoto.fullFrame ? 'bg-white' : 'bg-[#1B1A18]'
+                                }`}
+                              >
                                 <SafeImage
                                   src={currentPhoto.src}
                                   alt={currentPhoto.alt}
-                                  className="w-full h-full object-cover"
+                                  className={`w-full h-full ${
+                                    currentPhoto.fullFrame
+                                      ? 'object-contain object-center px-5 pt-8 pb-6'
+                                      : 'object-cover'
+                                  }`}
                                 />
-                                <div className="absolute inset-0 bg-gradient-to-t from-[#141413]/80 via-transparent to-transparent pointer-events-none" />
+                                <div
+                                  className={`pointer-events-none ${
+                                    currentPhoto.fullFrame
+                                      ? 'absolute inset-x-0 bottom-0 h-11 bg-gradient-to-t from-[#141413]/70 to-transparent'
+                                      : 'absolute inset-0 bg-gradient-to-t from-[#141413]/80 via-transparent to-transparent'
+                                  }`}
+                                />
                                 <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#141413]/75 text-[#FAF9F6] text-[11px] font-medium backdrop-blur-sm inline-flex items-center gap-1 max-w-[65%]">
                                   <MapPin className="w-3 h-3 text-[#E5B88B] shrink-0" />
                                   <span className="truncate">

@@ -1366,13 +1366,27 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                       }`}
                     >
                       <div>
-                        <div className="relative aspect-[16/9] w-full bg-[#1B1A18] overflow-hidden">
+                        <div
+                          className={`relative aspect-[16/9] w-full overflow-hidden ${
+                            currentPhoto.fullFrame ? 'bg-white' : 'bg-[#1B1A18]'
+                          }`}
+                        >
                           <SafeImage
                             src={currentPhoto.src}
                             alt={currentPhoto.alt}
-                            className="w-full h-full object-cover"
+                            className={`w-full h-full ${
+                              currentPhoto.fullFrame
+                                ? 'object-contain object-center px-5 pt-8 pb-6'
+                                : 'object-cover'
+                            }`}
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#141413]/80 via-transparent to-transparent pointer-events-none" />
+                          <div
+                            className={`pointer-events-none ${
+                              currentPhoto.fullFrame
+                                ? 'absolute inset-x-0 bottom-0 h-11 bg-gradient-to-t from-[#141413]/70 to-transparent'
+                                : 'absolute inset-0 bg-gradient-to-t from-[#141413]/80 via-transparent to-transparent'
+                            }`}
+                          />
 
                           {photos.length > 1 && (
                             <>

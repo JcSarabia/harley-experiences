@@ -1512,7 +1512,8 @@ export const COLLABORATOR_PARTNERS: CollaboratorPartner[] = [
     name: 'Cueva Castilléjar · @cuevacastillejar',
     categoryLabel: 'Casa Cueva colaboradora',
     location: 'Castilléjar · Granada',
-    logoSrc: '/assets/partners/cuevacastillejar_pfp.jpg',
+    logoSrc: '/assets/aistudio/52B7282B-D7BC-4ECF-B7BE-423B2E611ED2_5f96dcef.PNG',
+    logoClassName: 'max-h-12',
     officialUrl: 'https://www.instagram.com/cuevacastillejar/',
   },
   {
