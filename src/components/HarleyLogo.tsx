@@ -36,28 +36,39 @@ export const HarleyBarAndShield: React.FC<BarAndShieldProps> = ({
 
 export const HarleyBannerWordmark: React.FC<{ compact?: boolean }> = ({
   compact = false,
-}) => (
-  <span className="inline-flex items-baseline gap-1.5 leading-none select-none">
-    <span
-      className={`font-logo font-extrabold tracking-tight text-[#141413] ${
-        compact ? 'text-[15px]' : 'text-[17px] sm:text-[19px]'
-      }`}
-    >
-      Harley
-    </span>
-    <span
-      className={`font-logo font-extrabold lowercase tracking-tight text-[#FF6400] ${
-        compact ? 'text-[15px]' : 'text-[17px] sm:text-[19px]'
-      }`}
-    >
-      exper
-      <span className="inline-block leading-[1.25] bg-[linear-gradient(to_bottom,#141413_0%,#141413_30%,#FF6400_30.5%,#FF6400_100%)] bg-clip-text text-transparent">
-        i
+}) => {
+  if (compact) {
+    return (
+      <span className="inline-flex items-baseline gap-1.5 leading-none select-none">
+        <span className="font-logo font-extrabold tracking-tight text-[#141413] text-[15px]">
+          Harley
+        </span>
+        <span className="font-logo font-extrabold lowercase tracking-tight text-[#FF6400] text-[15px]">
+          exper
+          <span className="inline-block leading-[1.25] bg-[linear-gradient(to_bottom,#141413_0%,#141413_30%,#FF6400_30.5%,#FF6400_100%)] bg-clip-text text-transparent">
+            i
+          </span>
+          ences
+        </span>
       </span>
-      ences
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-col items-center justify-center text-center leading-none select-none">
+      <span className="font-logo font-extrabold tracking-tight text-[#141413] text-[20px] sm:text-[23px] leading-[0.95]">
+        Harley
+      </span>
+      <span className="font-logo font-extrabold lowercase tracking-tight text-[#FF6400] text-[15px] sm:text-[17px] leading-[1.05] -mt-0.5">
+        exper
+        <span className="inline-block leading-[1.2] bg-[linear-gradient(to_bottom,#141413_0%,#141413_30%,#FF6400_30.5%,#FF6400_100%)] bg-clip-text text-transparent">
+          i
+        </span>
+        ences
+      </span>
     </span>
-  </span>
-);
+  );
+};
 
 /**
  * Official WhatsApp circular icon emblem (compact logo-only button).

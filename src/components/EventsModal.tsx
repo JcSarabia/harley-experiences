@@ -32,6 +32,7 @@ interface EventsModalProps {
   onClose: () => void;
   motorcycles: Motorcycle[];
   initialEventType?: string | null;
+  initialDurationId?: EventDurationId | null;
   onConfirmEvent: (booking: EventBooking, draftId?: string) => void;
 }
 
@@ -48,6 +49,7 @@ export const EventsModal: React.FC<EventsModalProps> = ({
   onClose,
   motorcycles,
   initialEventType,
+  initialDurationId,
   onConfirmEvent,
 }) => {
   const defaultDate = useMemo(() => {
@@ -87,7 +89,10 @@ export const EventsModal: React.FC<EventsModalProps> = ({
     if (initialEventType && EVENT_TYPES.includes(initialEventType)) {
       setEventType(initialEventType);
     }
-  }, [isOpen, motorcycles, selectedBikeId, initialEventType]);
+    if (initialDurationId) {
+      setDurationId(initialDurationId);
+    }
+  }, [isOpen, motorcycles, selectedBikeId, initialEventType, initialDurationId]);
 
   const selectedBike = motorcycles.find((m) => m.id === selectedBikeId) || motorcycles[0];
   const pkg = EVENT_PACKAGES.find((p) => p.id === durationId) || EVENT_PACKAGES[1];

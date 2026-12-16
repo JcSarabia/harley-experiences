@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Briefcase,
   Building2,
+  CalendarDays,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -54,6 +55,7 @@ import {
 import {
   AnalyticsDeviceType,
   EventBooking,
+  EventDurationId,
   HeatmapClickPoint,
   HotelProvince,
   LuggageShipmentBooking,
@@ -79,6 +81,8 @@ export default function App() {
   const [luggageModalOpen, setLuggageModalOpen] = useState(false);
   const [eventsModalOpen, setEventsModalOpen] = useState(false);
   const [selectedEventTypeForModal, setSelectedEventTypeForModal] = useState<string | null>(null);
+  const [selectedEventDurationForModal, setSelectedEventDurationForModal] =
+    useState<EventDurationId | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<{
     src: string;
     alt: string;
@@ -387,8 +391,12 @@ export default function App() {
     setRentalModalOpen(true);
   };
 
-  const openEventsForType = (eventType: string | null = null) => {
+  const openEventsForType = (
+    eventType: string | null = null,
+    durationId: EventDurationId | null = null
+  ) => {
     setSelectedEventTypeForModal(eventType);
+    setSelectedEventDurationForModal(durationId);
     setEventsModalOpen(true);
   };
 
@@ -499,7 +507,7 @@ export default function App() {
 
           <nav
             aria-label="Navegación principal"
-            className="hidden md:flex items-center gap-10 lg:gap-14 text-sm font-bold text-[#141413]"
+            className="hidden md:flex items-center gap-6 lg:gap-10 xl:gap-14 text-sm font-bold text-[#141413]"
           >
             <a
               href="#harley-883-iron"
@@ -510,10 +518,10 @@ export default function App() {
             <span className="h-3.5 w-px bg-black/15" aria-hidden="true" />
             <a
               href="#escapadas"
-              className="px-2 py-1 font-logo font-extrabold lowercase tracking-tight text-[17px] sm:text-[19px] leading-none text-[#FF6400] hover:text-[#A8541D] transition-colors whitespace-nowrap shrink-0"
+              className="px-2 py-1 font-logo font-extrabold lowercase tracking-tight text-[15px] sm:text-[17px] leading-[1.05] text-[#FF6400] hover:text-[#A8541D] transition-colors whitespace-nowrap shrink-0"
             >
               exper
-              <span className="inline-block leading-[1.25] bg-[linear-gradient(to_bottom,#141413_0%,#141413_30%,#FF6400_30.5%,#FF6400_100%)] bg-clip-text text-transparent">
+              <span className="inline-block leading-[1.2] bg-[linear-gradient(to_bottom,#141413_0%,#141413_30%,#FF6400_30.5%,#FF6400_100%)] bg-clip-text text-transparent">
                 i
               </span>
               ences
@@ -523,7 +531,14 @@ export default function App() {
               href="#eventos"
               className="px-2 py-1 hover:text-[#A8541D] transition-colors whitespace-nowrap shrink-0"
             >
-              Eventos
+              <span className="lowercase text-[#141413]">eventos</span>{' '}
+              <span className="lowercase text-[#FF6400]">
+                v
+                <span className="inline-block leading-none bg-[linear-gradient(to_bottom,#141413_0%,#141413_30%,#FF6400_30.5%,#FF6400_100%)] bg-clip-text text-transparent">
+                  i
+                </span>
+                p
+              </span>
             </a>
           </nav>
 
@@ -531,9 +546,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => openRentalForBike(firstAvailableBike?.id || null)}
-              className="min-h-[40px] px-5 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8541D]"
+              className="min-h-[40px] px-5 py-2 rounded-full bg-[#141413] hover:bg-[#262422] border border-transparent hover:border-[#FF6400]/50 text-[#FAF9F6] text-xs font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 shadow-[0_2px_10px_rgba(20,20,19,0.14)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF6400]"
             >
-              Ver disponibilidad
+              <CalendarDays className="w-3.5 h-3.5 text-[#FF6400] shrink-0" />
+              <span>Disponibilidad</span>
             </button>
             <button
               type="button"
@@ -559,7 +575,8 @@ export default function App() {
                     <HarleyBarAndShield className="w-36 h-24 sm:w-52 sm:h-34 shrink-0" />
                     <div className="border-l border-black/15 pl-4 sm:pl-5 py-1 min-w-0 flex-1">
                       <p className="text-xs sm:text-sm font-bold text-[#141413] leading-snug">
-                        Viajes en Moto, Eventos &amp; Colección Privada
+                        Viajes en Moto, Eventos <span className="text-[#FF6400]">&amp;</span>{' '}
+                        Colección Privada
                       </p>
                     </div>
                   </div>
@@ -1009,10 +1026,11 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => openRentalForBike(bike.id)}
-                            className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                            className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full bg-[#141413] hover:bg-[#262422] border border-transparent hover:border-[#FF6400]/50 text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap shadow-[0_2px_10px_rgba(20,20,19,0.14)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF6400]"
                           >
-                            <span>Ver disponibilidad</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
+                            <CalendarDays className="w-3.5 h-3.5 text-[#FF6400] shrink-0" />
+                            <span>Disponibilidad</span>
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                           </button>
                         </div>
                       </div>
@@ -1153,9 +1171,10 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => openRentalForBike(bike.id)}
-                              className="min-h-[40px] px-4 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold transition-colors whitespace-nowrap"
+                              className="min-h-[40px] px-4 py-2 rounded-full bg-[#141413] hover:bg-[#262422] border border-transparent hover:border-[#FF6400]/50 text-[#FAF9F6] text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
                             >
-                              Disponibilidad
+                              <CalendarDays className="w-3.5 h-3.5 text-[#FF6400] shrink-0" />
+                              <span>Disponibilidad</span>
                             </button>
                           </div>
                         </div>
@@ -1634,12 +1653,16 @@ export default function App() {
             {/* Event Transparent Rates */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
               {EVENT_PACKAGES.map((pkg) => (
-                <div
+                <button
                   key={pkg.id}
-                  className="rounded-xl bg-[#22201E] border border-white/10 p-5 flex items-center justify-between gap-4"
+                  type="button"
+                  onClick={() => openEventsForType(null, pkg.id)}
+                  className="group text-left rounded-xl bg-[#22201E] hover:bg-[#2A2724] border border-white/10 hover:border-[#E5B88B]/55 p-5 flex items-center justify-between gap-4 transition-all duration-150 hover:-translate-y-0.5 shadow-[0_6px_18px_rgba(0,0,0,0.18)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5B88B]"
                 >
                   <div>
-                    <p className="text-sm font-semibold text-[#FDF7E5]">{pkg.label}</p>
+                    <p className="text-sm font-semibold text-[#FDF7E5] group-hover:text-white transition-colors">
+                      {pkg.label}
+                    </p>
                     <p className="text-xs text-[#B7B2A8] mt-0.5">{pkg.hoursLabel}</p>
                     <p className="text-xs text-[#E5B88B] mt-1 font-mono tabular-nums">
                       +{pkg.riderSupplementEur} € con conductor profesional
@@ -1650,8 +1673,12 @@ export default function App() {
                     <span className="text-lg font-mono font-semibold tabular-nums text-[#FDF7E5]">
                       {pkg.basePriceEur} €
                     </span>
+                    <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#E5B88B] opacity-85 group-hover:opacity-100">
+                      <span>Elegir</span>
+                      <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+                    </span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -1739,7 +1766,7 @@ export default function App() {
                 onClick={() => openRentalForBike(firstAvailableBike?.id || null)}
                 className="hover:text-[#141413] transition-colors"
               >
-                Ver disponibilidad
+                Disponibilidad
               </button>
               <button
                 type="button"
@@ -1748,16 +1775,6 @@ export default function App() {
               >
                 Eventos y Sesiones
               </button>
-              <a
-                href={getWhatsAppUrl('Hola Harley Experiences, tengo una consulta sobre vuestras escapadas.')}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Contactar por WhatsApp"
-                aria-label="Contactar por WhatsApp"
-                className="inline-flex items-center justify-center rounded-full shadow-sm transition-transform duration-150 hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366]"
-              >
-                <WhatsAppOfficialIcon className="w-8 h-8" />
-              </a>
             </div>
           </div>
 
@@ -1880,6 +1897,7 @@ export default function App() {
         onClose={() => setEventsModalOpen(false)}
         motorcycles={allMotorcycles}
         initialEventType={selectedEventTypeForModal}
+        initialDurationId={selectedEventDurationForModal}
         onConfirmEvent={handleConfirmEvent}
       />
 
