@@ -418,10 +418,10 @@ export default function App() {
       type="button"
       onClick={() => scrollToProvinceHotels(province)}
       title={`Ver hoteles en ${province}`}
-      className={`inline font-semibold underline underline-offset-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 rounded-xs ${
+      className={`inline font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 rounded-xs ${
         darkSurface
-          ? 'text-[#E5B88B] hover:text-white decoration-[#E5B88B]/45 focus-visible:outline-[#E5B88B]'
-          : 'text-[#A8541D] hover:text-[#7C2D12] decoration-[#A8541D]/40 focus-visible:outline-[#A8541D]'
+          ? 'text-[#E5B88B] hover:text-white focus-visible:outline-[#E5B88B]'
+          : 'text-[#A8541D] hover:text-[#7C2D12] focus-visible:outline-[#A8541D]'
       }`}
     >
       {province}
@@ -836,7 +836,8 @@ export default function App() {
                 <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FAF9F6] border border-black/10 text-xs font-medium text-[#57534E] shrink-0 self-start md:self-auto">
                   <MapPin className="w-3.5 h-3.5 text-[#A8541D] shrink-0" />
                   <span>
-                    Base operativa en {renderProvinceLink('Alicante')} · Rutas por Levante,{' '}
+                    Base operativa en Alicante · Rutas por Levante (
+                    {renderProvinceLink('Alicante')}, {renderProvinceLink('Valencia')}),{' '}
                     {renderProvinceLink('Granada')}, {renderProvinceLink('Almería')} y{' '}
                     {renderProvinceLink('Albacete')}
                   </span>
@@ -869,7 +870,7 @@ export default function App() {
                 return (
                   <div className="space-y-8">
                     <article className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl bg-[#FAF9F6] border border-black/10 overflow-hidden shadow-[0_4px_18px_rgba(20,20,19,0.06)]">
-                    <div className="lg:col-span-7 relative h-[340px] sm:h-[430px] lg:h-[500px] bg-[#1B1A18] overflow-hidden group">
+                    <div className="lg:col-span-6 relative h-[340px] sm:h-[430px] lg:h-auto lg:min-h-[520px] bg-[#1B1A18] overflow-hidden group">
                       {useContainOnCard && (
                         <img
                           src={currentCardPhoto.src}
@@ -905,7 +906,7 @@ export default function App() {
                         {isComingSoon ? 'Próximamente' : 'Disponible'}
                       </span>
 
-                      <PhotoWatermark className="bottom-4 left-4 w-20 sm:w-24" />
+                      <PhotoWatermark className="bottom-4 right-4 w-20 sm:w-24" />
 
                       {cardPhotos.length > 1 && (
                         <>
@@ -944,21 +945,10 @@ export default function App() {
                           </button>
                         </>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => setDetailBikeModal(bike)}
-                        className="absolute bottom-4 right-4 z-20 min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#141413]/80 hover:bg-[#141413] text-[#FAF9F6] text-xs font-medium inline-flex items-center gap-1.5 border border-white/15 backdrop-blur-sm transition-colors"
-                      >
-                        <Camera className="w-3.5 h-3.5 text-[#E5B88B]" />
-                        <span>
-                          Ver descripción y fotos ({cardPhotos.length})
-                        </span>
-                      </button>
                     </div>
 
-                    <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between space-y-6">
-                      <div className="space-y-3">
+                    <div className="lg:col-span-6 p-7 sm:p-10 flex flex-col justify-between space-y-8">
+                      <div className="space-y-4">
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[#615D57] tabular-nums">
                           <span>{bike.displacementCc} cc</span>
                           <span aria-hidden="true">·</span>
@@ -969,30 +959,27 @@ export default function App() {
                           <span className="text-[#A8541D] font-medium">{bike.province}</span>
                         </div>
 
-                        <h3 className="font-serif font-semibold text-3xl text-[#141413]">
+                        <h3 className="font-serif font-semibold text-3xl sm:text-[34px] leading-tight text-[#141413]">
                           {bike.brand} {bike.model}
                         </h3>
 
-                        <p className="text-sm text-[#57534E] leading-relaxed">
-                          {bike.summary}
-                        </p>
-
-                        {bike.highlights.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {bike.highlights.slice(0, 3).map((tag) => (
-                              <span
-                                key={tag}
-                                className="px-2.5 py-1 rounded-lg bg-white border border-black/8 text-[11px] font-medium text-[#57534E]"
+                        <div className="space-y-3.5 pt-1">
+                          {bike.summary
+                            .split('\n\n')
+                            .filter(Boolean)
+                            .map((paragraph, pIdx) => (
+                              <p
+                                key={pIdx}
+                                className="text-[15px] text-[#44403C] leading-[1.72]"
                               >
-                                {tag}
-                              </span>
+                                {paragraph}
+                              </p>
                             ))}
-                          </div>
-                        )}
+                        </div>
                       </div>
 
-                      <div className="pt-5 border-t border-black/8 space-y-4">
-                        <div className="flex items-baseline justify-between gap-4">
+                      <div className="pt-5 border-t border-black/8 flex flex-wrap items-end justify-between gap-4">
+                        <div className="space-y-1">
                           <div>
                             <span className="block text-[11px] text-[#615D57]">
                               {bike.pricingMode === 'weekday-tiered'
@@ -1004,35 +991,23 @@ export default function App() {
                             </span>
                           </div>
                           {bike.pricingMode === 'weekday-tiered' && (
-                            <span className="text-[11px] text-[#78746D] font-mono tabular-nums text-right">
-                              S–D {formatEurAmount(60 * (bike.rateMultiplier ?? 1))} €
-                              <span className="block">
-                                Escapada {formatEurAmount(60 * (bike.rateMultiplier ?? 1))}/
-                                {formatEurAmount(75 * (bike.rateMultiplier ?? 1))} €
-                              </span>
+                            <span className="block text-[11px] text-[#78746D] font-mono tabular-nums">
+                              S–D {formatEurAmount(60 * (bike.rateMultiplier ?? 1))} € · Escapada{' '}
+                              {formatEurAmount(60 * (bike.rateMultiplier ?? 1))}/
+                              {formatEurAmount(75 * (bike.rateMultiplier ?? 1))} €
                             </span>
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => setDetailBikeModal(bike)}
-                            className="flex-1 min-h-[44px] px-4 py-2.5 rounded-full bg-white hover:bg-[#EFECE4] border border-black/15 text-[#141413] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-                          >
-                            <Camera className="w-3.5 h-3.5 text-[#A8541D]" />
-                            <span>Descripción y fotos</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openRentalForBike(bike.id)}
-                            className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full bg-[#141413] hover:bg-[#262422] border border-transparent hover:border-[#FF6400]/50 text-[#FAF9F6] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap shadow-[0_2px_10px_rgba(20,20,19,0.14)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF6400]"
-                          >
-                            <CalendarDays className="w-3.5 h-3.5 text-[#FF6400] shrink-0" />
-                            <span>Disponibilidad</span>
-                            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openRentalForBike(bike.id)}
+                          className="px-4 py-2 rounded-full bg-white hover:bg-[#EFECE4] border border-black/15 text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8541D]"
+                        >
+                          <CalendarDays className="w-3.5 h-3.5 text-[#A8541D] shrink-0" />
+                          <span>Disponibilidad</span>
+                          <ArrowRight className="w-3 h-3 text-[#615D57] shrink-0" />
+                        </button>
                       </div>
                     </div>
                   </article>
@@ -1072,8 +1047,8 @@ export default function App() {
                                 className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
                               />
                               <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#141413]/80 via-[#141413]/30 to-transparent pointer-events-none" />
-                              <PhotoWatermark className="top-2.5 left-2.5 w-14 sm:w-16" />
-                              <span className="absolute top-2.5 right-2.5 h-7 w-7 rounded-full bg-[#141413]/75 text-[#FAF9F6] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              <PhotoWatermark className="top-2.5 right-2.5 w-14 sm:w-16" />
+                              <span className="absolute top-2.5 left-2.5 h-7 w-7 rounded-full bg-[#141413]/75 text-[#FAF9F6] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                                 <Maximize2 className="w-3.5 h-3.5" />
                               </span>
                               <p className="absolute bottom-2.5 inset-x-3 text-[11px] text-[#FAF9F6] font-medium line-clamp-2 leading-snug">
@@ -1629,7 +1604,7 @@ export default function App() {
                               alt={photo.alt}
                               className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                             />
-                            <PhotoWatermark className="bottom-3 left-3 w-16 sm:w-20" />
+                            <PhotoWatermark className="bottom-3 right-3 w-16 sm:w-20" />
                             <div className="absolute top-3 right-3 h-8 w-8 rounded-full bg-[#141413]/75 text-[#FDF7E5] flex items-center justify-center opacity-80 group-hover:opacity-100 transition-opacity">
                               <Maximize2 className="w-3.5 h-3.5" />
                             </div>

@@ -220,9 +220,16 @@ export const MotorcycleDetailModal: React.FC<MotorcycleDetailModalProps> = ({
                 <h3 className="text-sm font-semibold text-[#141413]">
                   Descripción y carácter de la moto
                 </h3>
-                <p className="text-sm text-[#57534E] leading-relaxed">
-                  {motorcycle.detailedDescription || motorcycle.summary}
-                </p>
+                <div className="space-y-3">
+                  {(motorcycle.detailedDescription || motorcycle.summary)
+                    .split('\n\n')
+                    .filter(Boolean)
+                    .map((paragraph, pIdx) => (
+                      <p key={pIdx} className="text-sm text-[#57534E] leading-relaxed">
+                        {paragraph}
+                      </p>
+                    ))}
+                </div>
               </div>
 
               {motorcycle.highlights.length > 0 && (

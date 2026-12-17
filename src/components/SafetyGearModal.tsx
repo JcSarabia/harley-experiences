@@ -245,7 +245,7 @@ export const SafetyGearModal: React.FC<SafetyGearModalProps> = ({
                         alt={item.name}
                         className="w-full h-full object-contain"
                       />
-                      <PhotoWatermark className="bottom-2 left-2 w-14 sm:w-16" />
+                      <PhotoWatermark className="top-2 right-2 w-14 sm:w-16" />
                       {isComplimentary && (
                         <span className="absolute top-2 left-2 px-2.5 py-1 rounded-full bg-[#141413] text-[#FAF9F6] text-[10px] font-semibold tracking-tight">
                           Pack cortesía · Incluido
