@@ -208,6 +208,7 @@ export interface EventPackage {
   basePriceEur: number;
   riderSupplementEur: number;
   allowanceDays: number;
+  allowanceFlatEur?: number;
 }
 
 export interface EventBooking {

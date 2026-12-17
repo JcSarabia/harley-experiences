@@ -1291,16 +1291,16 @@ export const EVENT_PACKAGES: EventPackage[] = [
     id: 'half-day',
     label: 'Media Jornada',
     hoursLabel: 'Hasta 4 horas en set o localización',
-    basePriceEur: 300,
-    riderSupplementEur: 160,
+    basePriceEur: 299,
+    riderSupplementEur: 100,
     allowanceDays: 0,
   },
   {
     id: 'full-day',
     label: 'Jornada Completa',
     hoursLabel: 'Hasta 8 horas para rodaje o campaña',
-    basePriceEur: 500,
-    riderSupplementEur: 260,
+    basePriceEur: 499,
+    riderSupplementEur: 100,
     allowanceDays: 0,
   },
   {
@@ -1308,15 +1308,16 @@ export const EVENT_PACKAGES: EventPackage[] = [
     label: 'Producción Fin de Semana',
     hoursLabel: '48 horas de disponibilidad exclusiva',
     basePriceEur: 990,
-    riderSupplementEur: 440,
+    riderSupplementEur: 200,
     allowanceDays: 2,
+    allowanceFlatEur: 175,
   },
 ];
 
-export const EVENT_PILOT_DAILY_ALLOWANCE_EUR = 120;
+export const EVENT_PILOT_DAILY_ALLOWANCE_EUR = 100;
 
 export const EVENT_PROVINCE_TRAVEL_EUR: Record<Province, number> = {
-  Alicante: 29,
+  Alicante: 30,
   Valencia: 45,
   Murcia: 45,
 };
@@ -1347,7 +1348,7 @@ export const EVENT_SHOWCASE_CATEGORIES: EventShowcaseCategory[] = [
     description:
       'Despliegue en finca o ceremonia con o sin conductor especialista, preparación impecable y acompañamiento durante todo el reportaje nupcial en carretera o miradores de costa.',
     ctaLabel: 'Reservar para Boda VIP',
-    startingPriceLabel: 'Desde 300 €',
+    startingPriceLabel: 'Desde 299 €',
     photos: [
       {
         src: '/assets/aistudio/DAE2929D-F449-447C-81E8-8507851873CC_0cfc8c6f.jpg',
@@ -1380,7 +1381,7 @@ export const EVENT_SHOWCASE_CATEGORIES: EventShowcaseCategory[] = [
     description:
       'Ideal para sesiones preboda, aniversarios y retratos de pareja en puertos de montaña o miradores costeros al caer la tarde, con posicionamiento asistido del vehículo.',
     ctaLabel: 'Reservar Sesión de Pareja',
-    startingPriceLabel: 'Desde 300 €',
+    startingPriceLabel: 'Desde 299 €',
     photos: [
       {
         src: '/assets/aistudio/ad1ab2bd-6605-444b-80a7-868eca8607ca_7c443813.jpg',
@@ -1398,7 +1399,7 @@ export const EVENT_SHOWCASE_CATEGORIES: EventShowcaseCategory[] = [
     description:
       'Disponibilidad en entornos históricos, desierto o arquitectura monumental. Opción de incluir chaquetas de piel Degend y cascos vintage como atrezzo coordinado para el rodaje.',
     ctaLabel: 'Reservar para Moda o Rodaje',
-    startingPriceLabel: 'Desde 500 € / jornada',
+    startingPriceLabel: 'Desde 499 € / jornada',
     photos: [
       {
         src: '/assets/aistudio/IMG_1584_acf2d7cd.jpeg',
@@ -1421,7 +1422,7 @@ export const EVENT_SHOWCASE_CATEGORIES: EventShowcaseCategory[] = [
     description:
       'Despliegue directo en locales comerciales, hoteles, ferias y presentaciones de marca como EuroBikes Murcia, sin sumar kilometraje y lista para exposición.',
     ctaLabel: 'Reservar para Evento de Marca',
-    startingPriceLabel: 'Desde 300 €',
+    startingPriceLabel: 'Desde 299 €',
     photos: [
       {
         src: '/assets/aistudio/IMG_1810_0e70852e.jpeg',
@@ -1448,6 +1449,7 @@ export const COLLABORATOR_PARTNERS: CollaboratorPartner[] = [
     categoryLabel: 'Hotel colaborador',
     location: 'Benialí · Alicante',
     logoSrc: '/assets/partners/capricho.png',
+    logoClassName: 'max-h-[86px] max-w-[94%]',
     officialUrl: 'https://www.hotelcapricho.com',
   },
   {
@@ -1455,7 +1457,7 @@ export const COLLABORATOR_PARTNERS: CollaboratorPartner[] = [
     name: 'VIVOOD Landscape Hotel',
     categoryLabel: 'Hotel colaborador',
     location: 'Benimantell · Alicante',
-    logoSrc: '/assets/partners/vivood.svg',
+    logoSrc: '/assets/partners/vivood.png',
     officialUrl: 'https://vivood.com',
   },
   {
@@ -1463,8 +1465,7 @@ export const COLLABORATOR_PARTNERS: CollaboratorPartner[] = [
     name: 'Hotel Rural Mas Fontanelles',
     categoryLabel: 'Hotel colaborador',
     location: 'Biar · Alicante',
-    logoSrc: '/assets/partners/fontanelles.png',
-    logoClassName: 'brightness-0 opacity-90',
+    logoSrc: '/assets/partners/fontanelles_alt.png',
     officialUrl: 'https://masfontanelles.com',
   },
   {
@@ -1473,6 +1474,7 @@ export const COLLABORATOR_PARTNERS: CollaboratorPartner[] = [
     categoryLabel: 'Hotel colaborador',
     location: 'Altea · Alicante',
     logoSrc: '/assets/partners/abaco.png',
+    logoClassName: 'max-h-[82px] max-w-[94%]',
     officialUrl: 'https://www.hotelabaco.es',
   },
   {
@@ -1500,6 +1502,24 @@ export const COLLABORATOR_PARTNERS: CollaboratorPartner[] = [
     officialUrl: 'https://serranature.com',
   },
   {
+    id: 'collab-casa-sibarita',
+    name: 'Hotel Boutique Casa Sibarita',
+    categoryLabel: 'Hotel colaborador',
+    location: 'Rafelguaraf · Valencia',
+    logoSrc: '/assets/partners/sibarita.jpg',
+    logoClassName: 'max-h-[82px] max-w-[92%]',
+    officialUrl: 'https://www.casasibarita.com/es',
+  },
+  {
+    id: 'collab-dos-olivos',
+    name: 'Hotel Boutique Estancia Dos Olivos',
+    categoryLabel: 'Hotel colaborador',
+    location: 'Quesa · Valencia',
+    logoSrc: '/assets/partners/olivos.svg',
+    logoClassName: 'max-h-[84px] max-w-[94%]',
+    officialUrl: 'https://www.estanciadosolivos.com/es',
+  },
+  {
     id: 'collab-balcon-nieves',
     name: 'Hotel El Balcón de las Nieves',
     categoryLabel: 'Hotel colaborador',
@@ -1513,8 +1533,43 @@ export const COLLABORATOR_PARTNERS: CollaboratorPartner[] = [
     categoryLabel: 'Casa Cueva colaboradora',
     location: 'Castilléjar · Granada',
     logoSrc: '/assets/aistudio/52B7282B-D7BC-4ECF-B7BE-423B2E611ED2_5f96dcef.PNG',
-    logoClassName: 'max-h-12',
     officialUrl: 'https://www.instagram.com/cuevacastillejar/',
+  },
+  {
+    id: 'collab-mikasa-suites',
+    name: 'Mikasa Suites & Spa',
+    categoryLabel: 'Hotel colaborador',
+    location: 'Agua Amarga · Almería',
+    logoSrc: '/assets/partners/mikasa.png',
+    logoClassName: 'max-h-[68px] max-w-[94%]',
+    officialUrl: 'https://www.mikasasuites.com/alojamiento/mikasa-es/',
+  },
+  {
+    id: 'collab-villa-singular',
+    name: 'Villa Singular',
+    categoryLabel: 'Hotel colaborador',
+    location: 'San José · Almería',
+    logoSrc: '/assets/partners/villasingular.webp',
+    logoClassName: 'max-h-[84px] max-w-[94%]',
+    officialUrl: 'https://www.elcabosingular.com/villa-singular/',
+  },
+  {
+    id: 'collab-spa-elia',
+    name: 'Hotel & Spa Elia',
+    categoryLabel: 'Hotel colaborador',
+    location: 'Alcalá del Júcar · Albacete',
+    logoSrc: '/assets/partners/elia.jpg',
+    logoClassName: 'max-h-[82px] max-w-[94%]',
+    officialUrl: 'https://hotelspaelia.com/',
+  },
+  {
+    id: 'collab-alcala-cielo',
+    name: 'De Alcalá al Cielo',
+    categoryLabel: 'Hotel colaborador',
+    location: 'Alcalá del Júcar · Albacete',
+    logoSrc: '/assets/partners/alcalacielo.webp',
+    logoClassName: 'max-h-[82px] max-w-[94%]',
+    officialUrl: 'https://dealcalaalcielo.com/',
   },
   {
     id: 'collab-degend',

@@ -44,6 +44,39 @@ const EVENT_TYPES = [
   'Videoclip o cine',
 ];
 
+const SPECIAL_REQUEST_IDEAS = [
+  {
+    id: 'passenger-route',
+    label: 'Ruta de acompañante (sin carnet)',
+    note: 'Ruta de acompañante con piloto especialista (sin necesidad de carnet)',
+  },
+  {
+    id: 'surprise-arrival',
+    label: 'Entrada sorpresa (boda / fiesta)',
+    note: 'Llegada sorpresa con la Harley-Davidson en ceremonia, cumpleaños o pedida',
+  },
+  {
+    id: 'custom-plate',
+    label: 'Placa personalizada',
+    note: 'Placa personalizada ("Recién Casados", iniciales o logotipo)',
+  },
+  {
+    id: 'matching-gear',
+    label: 'Vestuario Degend + cascos',
+    note: 'Vestuario coordinado (chaquetas Degend y cascos vintage)',
+  },
+  {
+    id: 'sunset-night',
+    label: 'Sesión atardecer / nocturna',
+    note: 'Horario especial al atardecer o sesión nocturna con iluminación',
+  },
+  {
+    id: 'vip-gift',
+    label: 'Experiencia / traslado regalo VIP',
+    note: 'Experiencia o traslado VIP sorpresa como regalo personalizado',
+  },
+] as const;
+
 export const EventsModal: React.FC<EventsModalProps> = ({
   isOpen,
   onClose,
@@ -97,14 +130,37 @@ export const EventsModal: React.FC<EventsModalProps> = ({
   const selectedBike = motorcycles.find((m) => m.id === selectedBikeId) || motorcycles[0];
   const pkg = EVENT_PACKAGES.find((p) => p.id === durationId) || EVENT_PACKAGES[1];
 
+  const getPackageAllowanceEur = (item: (typeof EVENT_PACKAGES)[number]) =>
+    item.allowanceFlatEur ??
+    (item.allowanceDays > 0 ? item.allowanceDays * EVENT_PILOT_DAILY_ALLOWANCE_EUR : 0);
+
   const baseEur = pkg.basePriceEur;
   const riderEur = mode === 'with-rider' ? pkg.riderSupplementEur : 0;
-  const pilotAllowanceEur =
-    mode === 'with-rider' && pkg.allowanceDays > 0
-      ? pkg.allowanceDays * EVENT_PILOT_DAILY_ALLOWANCE_EUR
-      : 0;
-  const travelSurchargeEur = EVENT_PROVINCE_TRAVEL_EUR[province] ?? 29;
+  const pilotAllowanceEur = mode === 'with-rider' ? getPackageAllowanceEur(pkg) : 0;
+  const travelSurchargeEur = EVENT_PROVINCE_TRAVEL_EUR[province] ?? 30;
   const totalEur = baseEur + riderEur + pilotAllowanceEur + travelSurchargeEur;
+
+  const isSpecialIdeaActive = (note: string) =>
+    specialRequestNotes.toLowerCase().includes(note.toLowerCase());
+
+  const toggleSpecialIdea = (idea: (typeof SPECIAL_REQUEST_IDEAS)[number]) => {
+    setSpecialRequestNotes((prev) => {
+      const lines = prev
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const exists = lines.some((l) => l.toLowerCase() === idea.note.toLowerCase());
+      if (exists) {
+        return lines
+          .filter((l) => l.toLowerCase() !== idea.note.toLowerCase())
+          .join('\n');
+      }
+      return [...lines, idea.note].join('\n');
+    });
+    if (idea.id === 'passenger-route' && mode !== 'with-rider') {
+      setMode('with-rider');
+    }
+  };
 
   const buildEventDraftPayload = () => {
     if (!draftId || confirmed || !selectedBike) return null;
@@ -317,8 +373,9 @@ export const EventsModal: React.FC<EventsModalProps> = ({
               {(confirmed.pilotAllowanceEur ?? 0) > 0 && (
                 <div className="flex justify-between px-5 py-3">
                   <span className="text-[#615D57]">
-                    Dietas piloto (&gt;24 h · {confirmedPkg.allowanceDays} días ×{' '}
-                    {EVENT_PILOT_DAILY_ALLOWANCE_EUR} €)
+                    {confirmedPkg.allowanceFlatEur != null
+                      ? 'Dietas piloto (fin de semana completo)'
+                      : `Dietas piloto (>24 h · ${confirmedPkg.allowanceDays} días × ${EVENT_PILOT_DAILY_ALLOWANCE_EUR} €)`}
                   </span>
                   <span className="font-mono tabular-nums text-[#141413]">
                     +{confirmed.pilotAllowanceEur} €
@@ -468,10 +525,8 @@ export const EventsModal: React.FC<EventsModalProps> = ({
                       value: 'with-rider',
                       label: 'Con conductor profesional',
                       sublabel:
-                        pkg.allowanceDays > 0
-                          ? `+${pkg.riderSupplementEur} € + ${
-                              pkg.allowanceDays * EVENT_PILOT_DAILY_ALLOWANCE_EUR
-                            } € dietas`
+                        getPackageAllowanceEur(pkg) > 0
+                          ? `+${pkg.riderSupplementEur} € + ${getPackageAllowanceEur(pkg)} € dietas`
                           : `+${pkg.riderSupplementEur} € especialista`,
                     },
                   ]}
@@ -479,12 +534,22 @@ export const EventsModal: React.FC<EventsModalProps> = ({
 
                 {pilotAllowanceEur > 0 && (
                   <p className="text-xs text-[#A8541D] bg-[#FDF7E5] border border-[#A8541D]/25 rounded-lg px-3 py-2">
-                    Al durar más de 24 h con conductor, se añaden{' '}
-                    <strong className="font-mono tabular-nums">
-                      {EVENT_PILOT_DAILY_ALLOWANCE_EUR} €/día
-                    </strong>{' '}
-                    en concepto de dietas piloto ({pkg.allowanceDays} días ={' '}
-                    <strong className="font-mono tabular-nums">{pilotAllowanceEur} €</strong>).
+                    {pkg.allowanceFlatEur != null ? (
+                      <>
+                        Al durar más de 24 h con conductor (fin de semana completo), se añaden{' '}
+                        <strong className="font-mono tabular-nums">{pilotAllowanceEur} €</strong> en
+                        concepto de dietas piloto.
+                      </>
+                    ) : (
+                      <>
+                        Al durar más de 24 h con conductor, se añaden{' '}
+                        <strong className="font-mono tabular-nums">
+                          {EVENT_PILOT_DAILY_ALLOWANCE_EUR} €/día
+                        </strong>{' '}
+                        en concepto de dietas piloto ({pkg.allowanceDays} días ={' '}
+                        <strong className="font-mono tabular-nums">{pilotAllowanceEur} €</strong>).
+                      </>
+                    )}
                   </p>
                 )}
               </div>
@@ -523,30 +588,36 @@ export const EventsModal: React.FC<EventsModalProps> = ({
               </div>
             </div>
 
-            {/* Botón de petición especial (sustituye al antiguo botón de furgón cerrado) */}
-            <div className="rounded-xl border border-[#A8541D]/30 bg-white overflow-hidden">
+            {/* Botón de petición especial e ideas rápidas */}
+            <div className="rounded-xl border border-[#FF6400]/45 bg-gradient-to-r from-[#FFF9F2] via-white to-[#FFF4E8] shadow-[0_6px_18px_rgba(255,100,0,0.08)] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setSpecialRequestOpen((prev) => !prev)}
                 aria-expanded={specialRequestOpen}
-                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#FDF7E5]/60 transition-colors"
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#FFF5EA]/70 transition-colors"
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="h-9 w-9 rounded-full bg-[#FDF7E5] border border-[#A8541D]/25 text-[#A8541D] flex items-center justify-center shrink-0">
+                  <div className="h-9 w-9 rounded-full bg-[#FF6400]/12 border border-[#FF6400]/30 text-[#FF6400] flex items-center justify-center shrink-0">
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs sm:text-sm font-semibold text-[#141413]">
-                      ¿Necesitas algo especial? Cuéntanoslo y nos adaptamos
+                      ¿Sin carnet o con una idea especial? ¡Cuéntanosla!
                     </p>
                     <p className="text-[11px] text-[#615D57] mt-0.5">
-                      Opcional · Horarios nocturnos, placa personalizada, vestuario o traslado a
-                      medida.
+                      Ruta de acompañante con piloto, sorpresa, placa personalizada, vestuario o lo
+                      que imagines.
                     </p>
                   </div>
                 </div>
-                <span className="px-3 py-1.5 rounded-full bg-[#141413] text-[#FAF9F6] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
-                  <span>{specialRequestNotes.trim() ? 'Editado' : specialRequestOpen ? 'Ocultar' : 'Contarnos'}</span>
+                <span className="ideas-orange-cta px-3.5 py-1.5 rounded-full text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                  <span>
+                    {specialRequestNotes.trim()
+                      ? 'Ideas añadidas'
+                      : specialRequestOpen
+                        ? 'Ocultar'
+                        : 'Ideas / Contarnos'}
+                  </span>
                   {specialRequestOpen ? (
                     <ChevronUp className="w-3.5 h-3.5" />
                   ) : (
@@ -556,13 +627,43 @@ export const EventsModal: React.FC<EventsModalProps> = ({
               </button>
 
               {specialRequestOpen && (
-                <div className="px-4 pb-4 pt-1 border-t border-black/6 bg-[#FAF9F6]/60">
+                <div className="px-4 pb-4 pt-3 border-t border-[#FF6400]/15 bg-[#FAF9F6]/75 space-y-3">
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-[#141413]">
+                      Elige ideas rápidas con un clic (puedes combinar varias) o escribe la tuya:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SPECIAL_REQUEST_IDEAS.map((idea) => {
+                        const active = isSpecialIdeaActive(idea.note);
+                        return (
+                          <button
+                            key={idea.id}
+                            type="button"
+                            onClick={() => toggleSpecialIdea(idea)}
+                            aria-pressed={active}
+                            className={`px-3 py-1.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[#141413] text-[#FAF9F6] border-[#141413] shadow-sm'
+                                : 'bg-white text-[#141413] border-black/12 hover:border-[#FF6400]/60 hover:bg-[#FFF8F1]'
+                            }`}
+                          >
+                            {active ? (
+                              <Check className="w-3 h-3 text-[#FF7A1F] shrink-0" />
+                            ) : (
+                              <Sparkles className="w-3 h-3 text-[#FF6400] shrink-0" />
+                            )}
+                            <span>{idea.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <textarea
-                    rows={2}
+                    rows={3}
                     value={specialRequestNotes}
                     onChange={(e) => setSpecialRequestNotes(e.target.value)}
-                    placeholder="Ej. Queremos placa de Recién Casados personalizada, llegada a las 20:00 h o incluir chaquetas Degend para la sesión..."
-                    className="w-full p-3 rounded-xl bg-white border border-black/12 text-sm text-[#141413] placeholder:text-[#8E8980] focus:border-[#A8541D] focus:outline-none resize-none"
+                    placeholder="Añade detalles o escribe cualquier idea propia (ej. ruta de acompañante sin carnet por la costa, llegada sorpresa a las 20:00 h, placa personalizada...)"
+                    className="w-full p-3 rounded-xl bg-white border border-black/12 text-sm text-[#141413] placeholder:text-[#8E8980] focus:border-[#FF6400] focus:outline-none resize-none"
                   />
                 </div>
               )}
