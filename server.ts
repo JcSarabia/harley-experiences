@@ -160,6 +160,8 @@ const SEED_CONTRACTS_DIR = path.resolve(process.cwd(), 'private-contracts');
 const SESSION_SECRET =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
+const TRUSTED_DEVICE_COOKIE = 'he_trusted_device';
+const TRUSTED_DEVICE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 días
 
 const ALLOWED_STATUSES: ReadonlySet<string> = new Set([
   'pendiente-verificacion',
@@ -935,6 +937,99 @@ const isPinOnlyAllowed = (): boolean => {
   return raw !== 'false' && raw !== '0' && raw !== 'no';
 };
 
+const parseCookies = (cookieHeader: string | undefined): Record<string, string> => {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const rawVal = part.slice(eqIdx + 1).trim();
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
+  }
+  return result;
+};
+
+const hasValidOriginOrRequestedWith = (req: Request): boolean => {
+  if (readHeaderStr(req, ['x-requested-with'])) return true;
+  const origin = readHeaderStr(req, ['origin']);
+  if (!origin) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = (
+      readHeaderStr(req, ['x-forwarded-host']) ||
+      readHeaderStr(req, ['host'])
+    )
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return Boolean(expectedHost && originHost === expectedHost);
+  } catch {
+    return false;
+  }
+};
+
+const getTotpSecretFingerprint = (totpSecret: string): string =>
+  crypto.createHash('sha256').update(totpSecret).digest('hex').slice(0, 16);
+
+const createTrustedDeviceToken = (totpSecret: string): string => {
+  const exp = Date.now() + TRUSTED_DEVICE_TTL_MS;
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const fp = getTotpSecretFingerprint(totpSecret);
+  const payload = `${nonce}.${exp}.${fp}`;
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`trusted-device:${payload}`)
+    .digest('hex');
+  return `${payload}.${sig}`;
+};
+
+const verifyTrustedDeviceCookie = (
+  req: Request,
+  activeTotpSecret: string | null
+): boolean => {
+  if (!activeTotpSecret) return false;
+  const cookies = parseCookies(req.headers.cookie);
+  const raw = cookies[TRUSTED_DEVICE_COOKIE];
+  if (!raw) return false;
+  const parts = raw.split('.');
+  if (parts.length !== 4) return false;
+  const [nonce, expStr, fp, sigHex] = parts;
+  if (!nonce || !expStr || !fp || !sigHex) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  if (fp !== getTotpSecretFingerprint(activeTotpSecret)) return false;
+  const payload = `${nonce}.${expStr}.${fp}`;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`trusted-device:${payload}`)
+    .digest('hex');
+  const a = Buffer.from(sigHex, 'hex');
+  const b = Buffer.from(expectedSig, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  return true;
+};
+
+const setTrustedDeviceCookie = (res: Response, totpSecret: string): void => {
+  const token = createTrustedDeviceToken(totpSecret);
+  const maxAgeSec = Math.floor(TRUSTED_DEVICE_TTL_MS / 1000);
+  res.setHeader(
+    'Set-Cookie',
+    `${TRUSTED_DEVICE_COOKIE}=${encodeURIComponent(token)}; Max-Age=${maxAgeSec}; Path=/api/admin; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+};
+
+const clearTrustedDeviceCookie = (res: Response): void => {
+  res.setHeader(
+    'Set-Cookie',
+    `${TRUSTED_DEVICE_COOKIE}=; Max-Age=0; Path=/api/admin; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+};
+
 const hashPasswordScrypt = (password: string, saltHex: string): Buffer =>
   crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 64);
 
@@ -1205,16 +1300,20 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.get('/api/admin/status', (_req: Request, res: Response) => {
+  app.get('/api/admin/status', (req: Request, res: Response) => {
     const envManaged = Boolean((process.env.ADMIN_ACCESS_KEY || '').trim());
     const initialized = envManaged || hasClaimedPin();
     const totpConfig = getActiveTotpConfig();
+    const deviceTrusted = Boolean(
+      totpConfig && verifyTrustedDeviceCookie(req, totpConfig.secret)
+    );
     res.json({
       initialized,
       envManaged,
       totpConfigured: Boolean(totpConfig),
       totpEnvManaged: Boolean(totpConfig?.envManaged),
       allowPinOnly: isPinOnlyAllowed(),
+      deviceTrusted,
     });
   });
 
@@ -1275,6 +1374,7 @@ async function startServer(): Promise<void> {
     const mode = cleanStr(req.body?.mode, 16) === 'totp' ? 'totp' : 'pin';
     const allowPinOnly = isPinOnlyAllowed();
     const requiresTotp = mode === 'totp' || !allowPinOnly;
+    let authMethod: 'pin' | 'totp' | 'totp-trusted-device' = 'pin';
 
     if (requiresTotp) {
       const totpConfig = getActiveTotpConfig();
@@ -1286,18 +1386,30 @@ async function startServer(): Promise<void> {
         return;
       }
       const totpCode = cleanStr(req.body?.totpCode, 12).replace(/\D/g, '');
-      if (!/^\d{6}$/.test(totpCode)) {
-        res.status(400).json({
-          error: 'Introduce el código temporal de 6 dígitos que muestra tu móvil.',
-        });
-        return;
-      }
-      if (!verifyTotpCode(totpConfig.secret, totpCode)) {
-        res.status(401).json({
-          error:
-            'Código temporal de la app autenticadora incorrecto o caducado. Espera al siguiente código e inténtalo de nuevo.',
-        });
-        return;
+      const hasValidTrustedDevice =
+        verifyTrustedDeviceCookie(req, totpConfig.secret) &&
+        hasValidOriginOrRequestedWith(req);
+
+      if (!totpCode && hasValidTrustedDevice) {
+        authMethod = 'totp-trusted-device';
+      } else {
+        if (!/^\d{6}$/.test(totpCode)) {
+          res.status(400).json({
+            error: 'Introduce el código temporal de 6 dígitos que muestra tu móvil.',
+          });
+          return;
+        }
+        if (!verifyTotpCode(totpConfig.secret, totpCode)) {
+          res.status(401).json({
+            error:
+              'Código temporal de la app autenticadora incorrecto o caducado. Espera al siguiente código e inténtalo de nuevo.',
+          });
+          return;
+        }
+        authMethod = 'totp';
+        if (req.body?.rememberDevice !== false) {
+          setTrustedDeviceCookie(res, totpConfig.secret);
+        }
       }
     }
 
@@ -1305,7 +1417,7 @@ async function startServer(): Promise<void> {
     const rawSid = cleanStr(req.body?.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
     registerOwnerIpInStore(clientIp, 'Tu equipo (Admin)', rawSid.length >= 6 ? rawSid : undefined);
     const token = createSessionToken();
-    res.json({ token, authMethod: requiresTotp ? 'totp' : 'pin' });
+    res.json({ token, authMethod });
   });
 
   app.post('/api/admin/logout', (req: Request, res: Response) => {
@@ -1318,15 +1430,28 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
-  app.get('/api/admin/2fa/status', requireAdminAuth, (_req: Request, res: Response) => {
+  app.get('/api/admin/2fa/status', requireAdminAuth, (req: Request, res: Response) => {
     const totpConfig = getActiveTotpConfig();
     const saved = readAdminCreds();
+    const deviceTrusted = Boolean(
+      totpConfig && verifyTrustedDeviceCookie(req, totpConfig.secret)
+    );
     res.json({
       totpConfigured: Boolean(totpConfig),
       totpEnvManaged: Boolean(totpConfig?.envManaged),
       totpEnabledAt: totpConfig?.envManaged ? null : saved?.totpEnabledAt || null,
       allowPinOnly: isPinOnlyAllowed(),
+      deviceTrusted,
     });
+  });
+
+  app.post('/api/admin/2fa/forget-device', requireAdminAuth, (req: Request, res: Response) => {
+    if (!hasValidOriginOrRequestedWith(req)) {
+      res.status(403).json({ error: 'Solicitud no autorizada.' });
+      return;
+    }
+    clearTrustedDeviceCookie(res);
+    res.json({ ok: true, deviceTrusted: false });
   });
 
   app.post('/api/admin/2fa/setup', requireAdminAuth, async (req: Request, res: Response) => {
@@ -1423,12 +1548,16 @@ async function startServer(): Promise<void> {
       totpEnabledAt: enabledAt,
     });
     pendingTotpSetups.delete(token);
+    if (req.body?.rememberDevice !== false) {
+      setTrustedDeviceCookie(res, pending.secret);
+    }
 
     res.json({
       ok: true,
       totpConfigured: true,
       totpEnabledAt: enabledAt,
       envSecretValue: pending.secret,
+      deviceTrusted: req.body?.rememberDevice !== false,
     });
   });
 
@@ -1463,6 +1592,7 @@ async function startServer(): Promise<void> {
         claimedAt: existing.claimedAt,
       });
     }
+    clearTrustedDeviceCookie(res);
     res.json({ ok: true, totpConfigured: false });
   });
 

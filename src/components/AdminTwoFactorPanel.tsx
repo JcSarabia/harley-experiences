@@ -14,7 +14,7 @@ import {
 
 interface AdminTwoFactorPanelProps {
   authToken: string;
-  sessionAuthMethod: 'pin' | 'totp';
+  sessionAuthMethod: 'pin' | 'totp' | 'totp-trusted-device';
   onStatusChanged: () => void;
 }
 
@@ -23,6 +23,7 @@ interface TwoFactorStatus {
   totpEnvManaged: boolean;
   totpEnabledAt: string | null;
   allowPinOnly: boolean;
+  deviceTrusted?: boolean;
 }
 
 interface SetupPayload {
@@ -52,6 +53,7 @@ export const AdminTwoFactorPanel: React.FC<AdminTwoFactorPanelProps> = ({
   const [showDisableForm, setShowDisableForm] = useState<boolean>(false);
   const [disablePin, setDisablePin] = useState<string>('');
   const [disabling, setDisabling] = useState<boolean>(false);
+  const [forgettingDevice, setForgettingDevice] = useState<boolean>(false);
 
   const loadStatus = useCallback(async () => {
     if (!authToken) return;
@@ -59,6 +61,7 @@ export const AdminTwoFactorPanel: React.FC<AdminTwoFactorPanelProps> = ({
     setError('');
     try {
       const res = await fetch('/api/admin/2fa/status', {
+        credentials: 'same-origin',
         headers: { Authorization: `Bearer ${authToken}` },
       });
       if (!res.ok) {
@@ -124,11 +127,13 @@ export const AdminTwoFactorPanel: React.FC<AdminTwoFactorPanelProps> = ({
     try {
       const res = await fetch('/api/admin/2fa/enable', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
           Authorization: `Bearer ${authToken}`,
         },
-        body: JSON.stringify({ totpCode: verifyCode }),
+        body: JSON.stringify({ totpCode: verifyCode, rememberDevice: true }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
@@ -166,8 +171,10 @@ export const AdminTwoFactorPanel: React.FC<AdminTwoFactorPanelProps> = ({
     try {
       const res = await fetch('/api/admin/2fa/disable', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({ password: disablePin }),
@@ -187,6 +194,35 @@ export const AdminTwoFactorPanel: React.FC<AdminTwoFactorPanelProps> = ({
       setError('Error de conexión al desactivar el doble factor.');
     } finally {
       setDisabling(false);
+    }
+  };
+
+  const handleForgetDevice = async () => {
+    setForgettingDevice(true);
+    setError('');
+    setInfo('');
+    try {
+      const res = await fetch('/api/admin/2fa/forget-device', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
+      if (!res.ok) {
+        setError('No se pudo olvidar este dispositivo.');
+        return;
+      }
+      setInfo(
+        'Este navegador ha dejado de ser dispositivo de confianza. En tu próximo acceso por 2FA te pedirá el código temporal del móvil.'
+      );
+      await loadStatus();
+      onStatusChanged();
+    } catch {
+      setError('Error de conexión al olvidar este dispositivo.');
+    } finally {
+      setForgettingDevice(false);
     }
   };
 
@@ -242,13 +278,37 @@ export const AdminTwoFactorPanel: React.FC<AdminTwoFactorPanelProps> = ({
             <strong className="text-[#141413]">
               {sessionAuthMethod === 'totp'
                 ? 'Doble factor (PIN + código móvil)'
-                : 'Acceso clásico (solo PIN de 6 dígitos)'}
+                : sessionAuthMethod === 'totp-trusted-device'
+                  ? 'Doble factor (dispositivo de confianza verificado)'
+                  : 'Acceso clásico (solo PIN de 6 dígitos)'}
             </strong>
             .
           </p>
+          {status?.totpConfigured && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-black/6">
+              <span className="text-[11px] text-[#57534E]">
+                Este navegador:{' '}
+                <strong className={status.deviceTrusted ? 'text-[#15803D]' : 'text-[#615D57]'}>
+                  {status.deviceTrusted
+                    ? 'Dispositivo de confianza (30 días sin pedir móvil)'
+                    : 'No recordado (pedirá código del móvil)'}
+                </strong>
+              </span>
+              {status.deviceTrusted && (
+                <button
+                  type="button"
+                  disabled={forgettingDevice}
+                  onClick={handleForgetDevice}
+                  className="text-[11px] font-semibold text-[#B91C1C] hover:underline disabled:opacity-50"
+                >
+                  {forgettingDevice ? 'Olvidando...' : 'Olvidar este dispositivo'}
+                </button>
+              )}
+            </div>
+          )}
           <p className="text-[11px] text-[#615D57] leading-relaxed">
             {status?.allowPinOnly === false
-              ? 'El acceso solo con PIN está desactivado: siempre se pide tu código temporal del móvil.'
+              ? 'El acceso solo con PIN está desactivado: en cualquier dispositivo nuevo se pide tu código temporal del móvil.'
               : 'Ahora mismo puedes entrar tanto con tu PIN habitual como con PIN + QR móvil para comparar. Cuando decidas dejar solo el 2FA, pon ADMIN_ALLOW_PIN_ONLY=false en Render.'}
           </p>
         </div>

@@ -162,8 +162,13 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   const [envManaged, setEnvManaged] = useState<boolean>(false);
   const [totpConfigured, setTotpConfigured] = useState<boolean>(false);
   const [allowPinOnly, setAllowPinOnly] = useState<boolean>(true);
+  const [deviceTrusted, setDeviceTrusted] = useState<boolean>(false);
+  const [rememberDevice, setRememberDevice] = useState<boolean>(true);
+  const [forceTotpPrompt, setForceTotpPrompt] = useState<boolean>(false);
   const [loginMode, setLoginMode] = useState<'pin' | 'totp'>('pin');
-  const [sessionAuthMethod, setSessionAuthMethod] = useState<'pin' | 'totp'>('pin');
+  const [sessionAuthMethod, setSessionAuthMethod] = useState<
+    'pin' | 'totp' | 'totp-trusted-device'
+  >('pin');
   const [statusLoading, setStatusLoading] = useState<boolean>(false);
   const [authToken, setAuthToken] = useState<string>('');
   const [pinInput, setPinInput] = useState<string>('');
@@ -196,19 +201,23 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   const fetchAdminStatus = useCallback(async () => {
     setStatusLoading(true);
     try {
-      const res = await fetch('/api/admin/status');
+      const res = await fetch('/api/admin/status', {
+        credentials: 'same-origin',
+      });
       if (res.ok) {
         const data = (await res.json()) as {
           initialized: boolean;
           envManaged: boolean;
           totpConfigured?: boolean;
           allowPinOnly?: boolean;
+          deviceTrusted?: boolean;
         };
         const nextAllowPinOnly = data.allowPinOnly !== false;
         setInitialized(Boolean(data.initialized));
         setEnvManaged(Boolean(data.envManaged));
         setTotpConfigured(Boolean(data.totpConfigured));
         setAllowPinOnly(nextAllowPinOnly);
+        setDeviceTrusted(Boolean(data.deviceTrusted));
         if (!nextAllowPinOnly) {
           setLoginMode('totp');
         }
@@ -375,13 +384,14 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       return;
     }
     const useTotp = initialized && (loginMode === 'totp' || !allowPinOnly);
+    const skipTotpBecauseTrusted = useTotp && deviceTrusted && !forceTotpPrompt;
     if (useTotp && !totpConfigured) {
       setAuthError(
         'El doble factor (QR móvil) aún no está activado. Entra con tu código de 6 dígitos y actívalo en la pestaña Seguridad 2FA.'
       );
       return;
     }
-    if (useTotp && !/^\d{6}$/.test(totpInput)) {
+    if (useTotp && !skipTotpBecauseTrusted && !/^\d{6}$/.test(totpInput)) {
       setAuthError('Introduce el código temporal de 6 dígitos que muestra tu app del móvil.');
       return;
     }
@@ -389,17 +399,22 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({
           password: pinInput,
           mode: useTotp ? 'totp' : 'pin',
-          totpCode: useTotp ? totpInput : undefined,
+          totpCode: useTotp && !skipTotpBecauseTrusted ? totpInput : undefined,
+          rememberDevice: useTotp ? rememberDevice : undefined,
           sessionId: getCurrentAnalyticsSessionId(),
         }),
       });
       const data = (await res.json()) as {
         token?: string;
-        authMethod?: 'pin' | 'totp';
+        authMethod?: 'pin' | 'totp' | 'totp-trusted-device';
         error?: string;
       };
       if (!res.ok || !data.token) {
@@ -407,7 +422,15 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
         return;
       }
       setAuthToken(data.token);
-      setSessionAuthMethod(data.authMethod === 'totp' ? 'totp' : 'pin');
+      setSessionAuthMethod(
+        data.authMethod === 'totp' || data.authMethod === 'totp-trusted-device'
+          ? data.authMethod
+          : 'pin'
+      );
+      if (useTotp && !skipTotpBecauseTrusted && rememberDevice) {
+        setDeviceTrusted(true);
+      }
+      setForceTotpPrompt(false);
       setPinInput('');
       setTotpInput('');
       setInitialized(true);
@@ -782,29 +805,63 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                     </div>
 
                     {initialized && (loginMode === 'totp' || !allowPinOnly) && totpConfigured && (
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="admin-totp-input"
-                          className="block text-[11px] font-medium text-[#615D57] text-center"
-                        >
-                          2. Código temporal del móvil (app autenticadora)
-                        </label>
-                        <input
-                          id="admin-totp-input"
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
-                          value={totpInput}
-                          onChange={(e) => {
-                            const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
-                            setTotpInput(digitsOnly);
-                          }}
-                          placeholder="000000"
-                          aria-label="Código temporal de 6 dígitos de la app autenticadora"
-                          className="w-full h-12 px-4 rounded-xl bg-[#FAF9F6] border border-[#A8541D]/35 text-center font-mono text-xl tracking-[0.45em] text-[#141413] placeholder:tracking-[0.35em] focus:border-[#A8541D] focus:bg-white focus:outline-none"
-                        />
-                      </div>
+                      deviceTrusted && !forceTotpPrompt ? (
+                        <div className="rounded-xl bg-[#F0FDF4] border border-[#15803D]/25 px-3.5 py-2.5 text-center space-y-1">
+                          <p className="text-[11px] font-semibold text-[#15803D] inline-flex items-center justify-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Dispositivo de confianza verificado (30 días)</span>
+                          </p>
+                          <p className="text-[11px] text-[#57534E]">
+                            No necesitas el código del móvil en este equipo.{' '}
+                            <button
+                              type="button"
+                              onClick={() => setForceTotpPrompt(true)}
+                              className="text-[#A8541D] font-semibold hover:underline"
+                            >
+                              Introducir código igualmente
+                            </button>
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="admin-totp-input"
+                              className="block text-[11px] font-medium text-[#615D57] text-center"
+                            >
+                              2. Código temporal del móvil (app autenticadora)
+                            </label>
+                            <input
+                              id="admin-totp-input"
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
+                              value={totpInput}
+                              onChange={(e) => {
+                                const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+                                setTotpInput(digitsOnly);
+                              }}
+                              placeholder="000000"
+                              aria-label="Código temporal de 6 dígitos de la app autenticadora"
+                              className="w-full h-12 px-4 rounded-xl bg-[#FAF9F6] border border-[#A8541D]/35 text-center font-mono text-xl tracking-[0.45em] text-[#141413] placeholder:tracking-[0.35em] focus:border-[#A8541D] focus:bg-white focus:outline-none"
+                            />
+                          </div>
+
+                          <label className="flex items-start gap-2 rounded-lg bg-[#FAF9F6] border border-black/8 px-3 py-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={rememberDevice}
+                              onChange={(e) => setRememberDevice(e.target.checked)}
+                              className="mt-0.5 accent-[#A8541D]"
+                            />
+                            <span className="text-[11px] text-[#57534E] leading-snug">
+                              Confiar en este dispositivo durante <strong>30 días</strong> para no
+                              tener que pedir el código del móvil en cada visita.
+                            </span>
+                          </label>
+                        </div>
+                      )
                     )}
                   </div>
 
@@ -823,6 +880,7 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                       pinInput.length !== 6 ||
                       (initialized &&
                         (loginMode === 'totp' || !allowPinOnly) &&
+                        !(deviceTrusted && !forceTotpPrompt) &&
                         totpInput.length !== 6)
                     }
                     className="w-full min-h-[44px] px-4 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF9F6] text-xs font-semibold transition-colors"
@@ -830,7 +888,9 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                     {!initialized
                       ? 'Activar código y entrar'
                       : loginMode === 'totp' || !allowPinOnly
-                        ? 'Verificar PIN + móvil y entrar'
+                        ? deviceTrusted && !forceTotpPrompt
+                          ? 'Entrar (dispositivo verificado)'
+                          : 'Verificar PIN + móvil y entrar'
                         : 'Desbloquear panel'}
                   </button>
                 </>
