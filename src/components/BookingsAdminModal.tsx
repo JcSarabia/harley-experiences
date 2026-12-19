@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -31,10 +32,11 @@ import {
   StoredReservationRecord,
 } from '../types';
 import { AnalyticsHeatmapPanel } from './AnalyticsHeatmapPanel';
+import { AdminTwoFactorPanel } from './AdminTwoFactorPanel';
 import { ClientsContractsPanel, NewClientContractPayload } from './ClientsContractsPanel';
 import { getCurrentAnalyticsSessionId } from '../utils/analyticsTracker';
 
-export type AdminSectionTab = 'bookings' | 'clients' | 'visits' | 'heatmap';
+export type AdminSectionTab = 'bookings' | 'clients' | 'visits' | 'heatmap' | 'security';
 
 interface BookingsAdminModalProps {
   isOpen: boolean;
@@ -158,9 +160,14 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
 }) => {
   const [initialized, setInitialized] = useState<boolean>(true);
   const [envManaged, setEnvManaged] = useState<boolean>(false);
+  const [totpConfigured, setTotpConfigured] = useState<boolean>(false);
+  const [allowPinOnly, setAllowPinOnly] = useState<boolean>(true);
+  const [loginMode, setLoginMode] = useState<'pin' | 'totp'>('pin');
+  const [sessionAuthMethod, setSessionAuthMethod] = useState<'pin' | 'totp'>('pin');
   const [statusLoading, setStatusLoading] = useState<boolean>(false);
   const [authToken, setAuthToken] = useState<string>('');
   const [pinInput, setPinInput] = useState<string>('');
+  const [totpInput, setTotpInput] = useState<string>('');
   const [authError, setAuthError] = useState<string>('');
   const [internalSection, setInternalSection] = useState<AdminSectionTab>('bookings');
   const activeSection = controlledSection ?? internalSection;
@@ -194,9 +201,17 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
         const data = (await res.json()) as {
           initialized: boolean;
           envManaged: boolean;
+          totpConfigured?: boolean;
+          allowPinOnly?: boolean;
         };
+        const nextAllowPinOnly = data.allowPinOnly !== false;
         setInitialized(Boolean(data.initialized));
         setEnvManaged(Boolean(data.envManaged));
+        setTotpConfigured(Boolean(data.totpConfigured));
+        setAllowPinOnly(nextAllowPinOnly);
+        if (!nextAllowPinOnly) {
+          setLoginMode('totp');
+        }
       }
     } catch {
       // Ignore network hiccup
@@ -359,6 +374,17 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       setAuthError('Introduce un código numérico de exactamente 6 dígitos.');
       return;
     }
+    const useTotp = initialized && (loginMode === 'totp' || !allowPinOnly);
+    if (useTotp && !totpConfigured) {
+      setAuthError(
+        'El doble factor (QR móvil) aún no está activado. Entra con tu código de 6 dígitos y actívalo en la pestaña Seguridad 2FA.'
+      );
+      return;
+    }
+    if (useTotp && !/^\d{6}$/.test(totpInput)) {
+      setAuthError('Introduce el código temporal de 6 dígitos que muestra tu app del móvil.');
+      return;
+    }
     const endpoint = initialized ? '/api/admin/login' : '/api/admin/claim';
     try {
       const res = await fetch(endpoint, {
@@ -366,16 +392,24 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           password: pinInput,
+          mode: useTotp ? 'totp' : 'pin',
+          totpCode: useTotp ? totpInput : undefined,
           sessionId: getCurrentAnalyticsSessionId(),
         }),
       });
-      const data = (await res.json()) as { token?: string; error?: string };
+      const data = (await res.json()) as {
+        token?: string;
+        authMethod?: 'pin' | 'totp';
+        error?: string;
+      };
       if (!res.ok || !data.token) {
         setAuthError(data.error || 'No se pudo verificar el código.');
         return;
       }
       setAuthToken(data.token);
+      setSessionAuthMethod(data.authMethod === 'totp' ? 'totp' : 'pin');
       setPinInput('');
+      setTotpInput('');
       setInitialized(true);
       await Promise.all([
         fetchBookings(data.token),
@@ -462,6 +496,10 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       }
     }
     setAuthToken('');
+    setPinInput('');
+    setTotpInput('');
+    setAuthError('');
+    setSessionAuthMethod('pin');
     setBookings([]);
     setContracts([]);
     setAnalyticsData(null);
@@ -618,61 +656,185 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
           {!authToken ? (
             <form
               onSubmit={handleAuthSubmit}
-              className="max-w-sm mx-auto rounded-2xl bg-white border border-black/10 p-6 space-y-4 shadow-sm text-center"
+              className="max-w-md mx-auto rounded-2xl bg-white border border-black/10 p-6 space-y-4 shadow-sm text-center"
             >
               <div className="h-12 w-12 rounded-full bg-[#141413] text-[#FAF9F6] flex items-center justify-center mx-auto">
-                <Lock className="w-5 h-5" />
+                {initialized && loginMode === 'totp' ? (
+                  <Smartphone className="w-5 h-5 text-[#E5B88B]" />
+                ) : (
+                  <Lock className="w-5 h-5" />
+                )}
               </div>
+
+              {initialized && allowPinOnly && (
+                <div
+                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EFECE4] border border-black/10"
+                  role="tablist"
+                  aria-label="Método de acceso"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={loginMode === 'pin'}
+                    onClick={() => {
+                      setLoginMode('pin');
+                      setAuthError('');
+                    }}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                      loginMode === 'pin'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    Código actual (PIN)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={loginMode === 'totp'}
+                    onClick={() => {
+                      setLoginMode('totp');
+                      setAuthError('');
+                    }}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center justify-center gap-1 ${
+                      loginMode === 'totp'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    <Smartphone className="w-3 h-3 text-[#A8541D]" />
+                    <span>Doble factor (QR)</span>
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-1">
                 <h3 className="text-base font-semibold text-[#141413]">
                   {statusLoading
                     ? 'Comprobando acceso...'
-                    : initialized
-                      ? 'Introduce el código de 6 dígitos'
-                      : 'Activar código de 6 dígitos'}
+                    : !initialized
+                      ? 'Activar código de 6 dígitos'
+                      : loginMode === 'totp' || !allowPinOnly
+                        ? 'Acceso con Doble Factor (2FA)'
+                        : 'Introduce el código de 6 dígitos'}
                 </h3>
                 <p className="text-xs text-[#615D57] leading-relaxed">
-                  {initialized
-                    ? envManaged
-                      ? 'Introduce el código privado de 6 dígitos para consultar todas las reservas completadas y sin finalizar.'
-                      : 'Introduce tu código privado de 6 dígitos para ver las reservas completadas y no completadas.'
-                    : 'Primer acceso: introduce tu código numérico de 6 dígitos para activarlo como clave privada y abrir el panel.'}
+                  {!initialized
+                    ? 'Primer acceso: introduce tu código numérico de 6 dígitos para activarlo como clave privada y abrir el panel.'
+                    : loginMode === 'totp' || !allowPinOnly
+                      ? totpConfigured
+                        ? 'Introduce tu código privado de 6 dígitos y el código temporal que muestra tu app autenticadora en el móvil.'
+                        : 'Primero entra con tu código actual de 6 dígitos y activa el código QR desde la pestaña «Seguridad 2FA» del panel.'
+                      : envManaged
+                        ? 'Introduce el código privado de 6 dígitos para consultar todas las reservas completadas y sin finalizar.'
+                        : 'Introduce tu código privado de 6 dígitos para ver las reservas completadas y no completadas.'}
                 </p>
               </div>
 
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                autoFocus
-                maxLength={6}
-                value={pinInput}
-                onChange={(e) => {
-                  const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
-                  setPinInput(digitsOnly);
-                }}
-                placeholder="••••••"
-                aria-label="Código de acceso de 6 dígitos"
-                className="w-full h-12 px-4 rounded-xl bg-[#FAF9F6] border border-black/15 text-center font-mono text-xl tracking-[0.45em] text-[#141413] placeholder:tracking-[0.35em] focus:border-[#A8541D] focus:bg-white focus:outline-none"
-              />
+              {initialized && (loginMode === 'totp' || !allowPinOnly) && !totpConfigured ? (
+                <div className="rounded-xl bg-[#FDF7E5] border border-[#A8541D]/25 p-4 space-y-3 text-left">
+                  <p className="text-xs text-[#57534E] leading-relaxed">
+                    El QR todavía no está vinculado en este servidor. Para configurarlo de forma
+                    segura, accede primero con tu <strong>PIN habitual de 6 dígitos</strong> y
+                    pulsa la pestaña <strong>«Seguridad 2FA»</strong>.
+                  </p>
+                  {allowPinOnly && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginMode('pin');
+                        setAuthError('');
+                      }}
+                      className="w-full min-h-[40px] px-4 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] text-[#FAF9F6] text-xs font-semibold transition-colors"
+                    >
+                      Ir a «Código actual (PIN)»
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-3 text-left">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="admin-pin-input"
+                        className="block text-[11px] font-medium text-[#615D57] text-center"
+                      >
+                        {initialized && (loginMode === 'totp' || !allowPinOnly)
+                          ? '1. Tu código privado (PIN de 6 dígitos)'
+                          : 'Código de acceso de 6 dígitos'}
+                      </label>
+                      <input
+                        id="admin-pin-input"
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        autoFocus
+                        maxLength={6}
+                        value={pinInput}
+                        onChange={(e) => {
+                          const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setPinInput(digitsOnly);
+                        }}
+                        placeholder="••••••"
+                        aria-label="Código de acceso de 6 dígitos"
+                        className="w-full h-12 px-4 rounded-xl bg-[#FAF9F6] border border-black/15 text-center font-mono text-xl tracking-[0.45em] text-[#141413] placeholder:tracking-[0.35em] focus:border-[#A8541D] focus:bg-white focus:outline-none"
+                      />
+                    </div>
 
-              {authError && (
-                <p
-                  role="alert"
-                  className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2 text-left"
-                >
-                  {authError}
-                </p>
+                    {initialized && (loginMode === 'totp' || !allowPinOnly) && totpConfigured && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="admin-totp-input"
+                          className="block text-[11px] font-medium text-[#615D57] text-center"
+                        >
+                          2. Código temporal del móvil (app autenticadora)
+                        </label>
+                        <input
+                          id="admin-totp-input"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          value={totpInput}
+                          onChange={(e) => {
+                            const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+                            setTotpInput(digitsOnly);
+                          }}
+                          placeholder="000000"
+                          aria-label="Código temporal de 6 dígitos de la app autenticadora"
+                          className="w-full h-12 px-4 rounded-xl bg-[#FAF9F6] border border-[#A8541D]/35 text-center font-mono text-xl tracking-[0.45em] text-[#141413] placeholder:tracking-[0.35em] focus:border-[#A8541D] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {authError && (
+                    <p
+                      role="alert"
+                      className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2 text-left"
+                    >
+                      {authError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={
+                      pinInput.length !== 6 ||
+                      (initialized &&
+                        (loginMode === 'totp' || !allowPinOnly) &&
+                        totpInput.length !== 6)
+                    }
+                    className="w-full min-h-[44px] px-4 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF9F6] text-xs font-semibold transition-colors"
+                  >
+                    {!initialized
+                      ? 'Activar código y entrar'
+                      : loginMode === 'totp' || !allowPinOnly
+                        ? 'Verificar PIN + móvil y entrar'
+                        : 'Desbloquear panel'}
+                  </button>
+                </>
               )}
-
-              <button
-                type="submit"
-                disabled={pinInput.length !== 6}
-                className="w-full min-h-[44px] px-4 py-2 rounded-full bg-[#141413] hover:bg-[#2B2927] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF9F6] text-xs font-semibold transition-colors"
-              >
-                {initialized ? 'Desbloquear panel' : 'Activar código y entrar'}
-              </button>
             </form>
           ) : (
             <>
@@ -748,6 +910,20 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                     <Flame className="w-3.5 h-3.5 text-[#A8541D]" />
                     <span>Mapa de Calor ({analyticsData?.totalClicks ?? 0})</span>
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSection === 'security'}
+                    onClick={() => setActiveSection('security')}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      activeSection === 'security'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#A8541D]" />
+                    <span>Seguridad 2FA</span>
+                  </button>
                 </div>
 
                 <button
@@ -760,7 +936,13 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                 </button>
               </div>
 
-              {activeSection === 'clients' ? (
+              {activeSection === 'security' ? (
+                <AdminTwoFactorPanel
+                  authToken={authToken}
+                  sessionAuthMethod={sessionAuthMethod}
+                  onStatusChanged={fetchAdminStatus}
+                />
+              ) : activeSection === 'clients' ? (
                 <ClientsContractsPanel
                   contracts={contracts}
                   loading={loadingContracts}

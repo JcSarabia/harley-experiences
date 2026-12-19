@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import nodemailer from 'nodemailer';
+import QRCode from 'qrcode';
 
 dotenv.config();
 
@@ -52,6 +53,8 @@ interface AdminCredentialFile {
   salt: string;
   hash: string;
   claimedAt: string;
+  totpSecret?: string;
+  totpEnabledAt?: string;
 }
 
 interface StoredReview {
@@ -167,6 +170,8 @@ const ALLOWED_STATUSES: ReadonlySet<string> = new Set([
 ]);
 
 const activeTokens = new Map<string, number>();
+const pendingTotpSetups = new Map<string, { secret: string; expiresAt: number }>();
+const lastTotpStepBySecretHash = new Map<string, number>();
 const authAttempts = new Map<string, { count: number; resetAt: number }>();
 
 const checkAuthRateLimit = (req: Request): boolean => {
@@ -795,19 +800,139 @@ const normalizeSource = (referrerRaw: string, utmSourceRaw: string): string => {
   return 'Enlaces externos';
 };
 
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+const encodeBase32 = (buffer: Buffer): string => {
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (let i = 0; i < buffer.length; i += 1) {
+    value = (value << 8) | buffer[i];
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+};
+
+const decodeBase32 = (input: string): Buffer | null => {
+  const clean = input.replace(/[\s=-]+/g, '').toUpperCase();
+  if (!clean || !/^[A-Z2-7]+$/.test(clean)) return null;
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (let i = 0; i < clean.length; i += 1) {
+    const idx = BASE32_ALPHABET.indexOf(clean[i]);
+    if (idx === -1) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+};
+
+const generateTotpSecret = (): string => encodeBase32(crypto.randomBytes(20));
+
+const computeTotpCode = (secretBase32: string, stepCounter: number): string | null => {
+  const key = decodeBase32(secretBase32);
+  if (!key || key.length < 10) return null;
+  const counterBuf = Buffer.alloc(8);
+  const high = Math.floor(stepCounter / 0x100000000);
+  const low = stepCounter >>> 0;
+  counterBuf.writeUInt32BE(high, 0);
+  counterBuf.writeUInt32BE(low, 4);
+  const hmac = crypto.createHmac('sha1', key).update(counterBuf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binary =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(binary % 1_000_000).padStart(6, '0');
+};
+
+const verifyTotpCode = (secretBase32: string, candidateRaw: string): boolean => {
+  const candidate = candidateRaw.trim();
+  if (!/^\d{6}$/.test(candidate)) return false;
+  const currentStep = Math.floor(Date.now() / 1000 / 30);
+  const secretHash = crypto.createHash('sha256').update(secretBase32).digest('hex');
+  const lastAccepted = lastTotpStepBySecretHash.get(secretHash) ?? -1;
+  const candBuf = Buffer.from(candidate, 'utf8');
+
+  for (const offset of [0, -1, 1]) {
+    const step = currentStep + offset;
+    if (step < 0 || step <= lastAccepted) continue;
+    const expected = computeTotpCode(secretBase32, step);
+    if (!expected) return false;
+    const expBuf = Buffer.from(expected, 'utf8');
+    if (expBuf.length === candBuf.length && crypto.timingSafeEqual(candBuf, expBuf)) {
+      lastTotpStepBySecretHash.set(secretHash, step);
+      return true;
+    }
+  }
+  return false;
+};
+
+const formatBase32Secret = (secret: string): string =>
+  secret.replace(/(.{4})/g, '$1 ').trim();
+
+const normalizeBase32Secret = (raw: string): string | null => {
+  const clean = raw.replace(/[\s=-]+/g, '').toUpperCase();
+  if (clean.length < 16 || !/^[A-Z2-7]+$/.test(clean)) return null;
+  return clean;
+};
+
 const readAdminCreds = (): AdminCredentialFile | null => {
   ensureSecureStore();
   if (!fs.existsSync(ADMIN_FILE)) return null;
   try {
     const raw = fs.readFileSync(ADMIN_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<AdminCredentialFile>;
-    if (typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
-      return parsed as AdminCredentialFile;
-    }
-    return null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      salt: typeof parsed.salt === 'string' ? parsed.salt : '',
+      hash: typeof parsed.hash === 'string' ? parsed.hash : '',
+      claimedAt: typeof parsed.claimedAt === 'string' ? parsed.claimedAt : '',
+      totpSecret:
+        typeof parsed.totpSecret === 'string'
+          ? normalizeBase32Secret(parsed.totpSecret) || undefined
+          : undefined,
+      totpEnabledAt:
+        typeof parsed.totpEnabledAt === 'string' ? parsed.totpEnabledAt : undefined,
+    };
   } catch {
     return null;
   }
+};
+
+const hasClaimedPin = (): boolean => {
+  const saved = readAdminCreds();
+  return Boolean(saved && saved.salt && saved.hash);
+};
+
+const getActiveTotpConfig = (): { secret: string; envManaged: boolean } | null => {
+  const envSecret = normalizeBase32Secret(process.env.ADMIN_TOTP_SECRET || '');
+  if (envSecret) {
+    return { secret: envSecret, envManaged: true };
+  }
+  const saved = readAdminCreds();
+  if (saved?.totpSecret) {
+    return { secret: saved.totpSecret, envManaged: false };
+  }
+  return null;
+};
+
+const isPinOnlyAllowed = (): boolean => {
+  const raw = (process.env.ADMIN_ALLOW_PIN_ONLY || 'true').trim().toLowerCase();
+  return raw !== 'false' && raw !== '0' && raw !== 'no';
 };
 
 const hashPasswordScrypt = (password: string, saltHex: string): Buffer =>
@@ -821,7 +946,7 @@ const verifyPasscode = (candidate: string): boolean => {
     return crypto.timingSafeEqual(candDigest, envDigest);
   }
   const saved = readAdminCreds();
-  if (!saved) return false;
+  if (!saved || !saved.salt || !saved.hash) return false;
   const derived = hashPasswordScrypt(candidate, saved.salt);
   const stored = Buffer.from(saved.hash, 'hex');
   if (derived.length !== stored.length) return false;
@@ -1082,8 +1207,15 @@ async function startServer(): Promise<void> {
 
   app.get('/api/admin/status', (_req: Request, res: Response) => {
     const envManaged = Boolean((process.env.ADMIN_ACCESS_KEY || '').trim());
-    const initialized = envManaged || readAdminCreds() !== null;
-    res.json({ initialized, envManaged });
+    const initialized = envManaged || hasClaimedPin();
+    const totpConfig = getActiveTotpConfig();
+    res.json({
+      initialized,
+      envManaged,
+      totpConfigured: Boolean(totpConfig),
+      totpEnvManaged: Boolean(totpConfig?.envManaged),
+      allowPinOnly: isPinOnlyAllowed(),
+    });
   });
 
   app.post('/api/admin/claim', (req: Request, res: Response) => {
@@ -1099,7 +1231,7 @@ async function startServer(): Promise<void> {
       });
       return;
     }
-    if (readAdminCreds() !== null) {
+    if (hasClaimedPin()) {
       res.status(409).json({ error: 'La clave de gestión ya fue configurada.' });
       return;
     }
@@ -1110,18 +1242,21 @@ async function startServer(): Promise<void> {
       });
       return;
     }
+    const existing = readAdminCreds();
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = hashPasswordScrypt(password, salt).toString('hex');
     atomicWriteJson(ADMIN_FILE, {
       salt,
       hash,
       claimedAt: new Date().toISOString(),
+      totpSecret: existing?.totpSecret,
+      totpEnabledAt: existing?.totpEnabledAt,
     });
     const clientIp = extractClientIp(req);
     const rawSid = cleanStr(req.body?.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
     registerOwnerIpInStore(clientIp, 'Tu equipo (Admin)', rawSid.length >= 6 ? rawSid : undefined);
     const token = createSessionToken();
-    res.status(201).json({ token });
+    res.status(201).json({ token, authMethod: 'pin' });
   });
 
   app.post('/api/admin/login', (req: Request, res: Response) => {
@@ -1136,19 +1271,199 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Código de acceso incorrecto.' });
       return;
     }
+
+    const mode = cleanStr(req.body?.mode, 16) === 'totp' ? 'totp' : 'pin';
+    const allowPinOnly = isPinOnlyAllowed();
+    const requiresTotp = mode === 'totp' || !allowPinOnly;
+
+    if (requiresTotp) {
+      const totpConfig = getActiveTotpConfig();
+      if (!totpConfig) {
+        res.status(400).json({
+          error:
+            'El doble factor (QR móvil) aún no está configurado. Entra primero con tu código de 6 dígitos y actívalo en la pestaña Seguridad 2FA.',
+        });
+        return;
+      }
+      const totpCode = cleanStr(req.body?.totpCode, 12).replace(/\D/g, '');
+      if (!/^\d{6}$/.test(totpCode)) {
+        res.status(400).json({
+          error: 'Introduce el código temporal de 6 dígitos que muestra tu móvil.',
+        });
+        return;
+      }
+      if (!verifyTotpCode(totpConfig.secret, totpCode)) {
+        res.status(401).json({
+          error:
+            'Código temporal de la app autenticadora incorrecto o caducado. Espera al siguiente código e inténtalo de nuevo.',
+        });
+        return;
+      }
+    }
+
     const clientIp = extractClientIp(req);
     const rawSid = cleanStr(req.body?.sessionId, 64).replace(/[^A-Za-z0-9_-]/g, '');
     registerOwnerIpInStore(clientIp, 'Tu equipo (Admin)', rawSid.length >= 6 ? rawSid : undefined);
     const token = createSessionToken();
-    res.json({ token });
+    res.json({ token, authMethod: requiresTotp ? 'totp' : 'pin' });
   });
 
   app.post('/api/admin/logout', (req: Request, res: Response) => {
     const authHeader = req.headers.authorization || '';
     if (authHeader.startsWith('Bearer ')) {
-      activeTokens.delete(authHeader.slice(7).trim());
+      const token = authHeader.slice(7).trim();
+      activeTokens.delete(token);
+      pendingTotpSetups.delete(token);
     }
     res.json({ ok: true });
+  });
+
+  app.get('/api/admin/2fa/status', requireAdminAuth, (_req: Request, res: Response) => {
+    const totpConfig = getActiveTotpConfig();
+    const saved = readAdminCreds();
+    res.json({
+      totpConfigured: Boolean(totpConfig),
+      totpEnvManaged: Boolean(totpConfig?.envManaged),
+      totpEnabledAt: totpConfig?.envManaged ? null : saved?.totpEnabledAt || null,
+      allowPinOnly: isPinOnlyAllowed(),
+    });
+  });
+
+  app.post('/api/admin/2fa/setup', requireAdminAuth, async (req: Request, res: Response) => {
+    const totpConfig = getActiveTotpConfig();
+    if (totpConfig?.envManaged) {
+      res.status(409).json({
+        error:
+          'El doble factor ya está gestionado desde la variable ADMIN_TOTP_SECRET en tu servidor (Render). Para cambiarlo, actualízala o elimínala allí.',
+      });
+      return;
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const now = Date.now();
+    for (const [k, v] of pendingTotpSetups.entries()) {
+      if (v.expiresAt < now) pendingTotpSetups.delete(k);
+    }
+    const secret = generateTotpSecret();
+    pendingTotpSetups.set(token, {
+      secret,
+      expiresAt: now + 15 * 60 * 1000,
+    });
+
+    const issuer = 'Harley Experiences';
+    const label = `${issuer}:Admin`;
+    const otpauthUri =
+      `otpauth://totp/${encodeURIComponent(label)}` +
+      `?secret=${encodeURIComponent(secret)}` +
+      `&issuer=${encodeURIComponent(issuer)}` +
+      `&algorithm=SHA1&digits=6&period=30`;
+
+    try {
+      const qrDataUrl = await QRCode.toDataURL(otpauthUri, {
+        width: 240,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: {
+          dark: '#141413',
+          light: '#FFFFFF',
+        },
+      });
+      res.json({
+        qrDataUrl,
+        manualSecret: secret,
+        manualSecretFormatted: formatBase32Secret(secret),
+      });
+    } catch {
+      res.status(500).json({ error: 'No se pudo generar el código QR en el servidor.' });
+    }
+  });
+
+  app.post('/api/admin/2fa/enable', requireAdminAuth, (req: Request, res: Response) => {
+    if (!checkAuthRateLimit(req)) {
+      res.status(429).json({
+        error: 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.',
+      });
+      return;
+    }
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const pending = pendingTotpSetups.get(token);
+    if (!pending || pending.expiresAt < Date.now()) {
+      pendingTotpSetups.delete(token);
+      res.status(400).json({
+        error: 'El código QR ha caducado. Genera uno nuevo para completar la vinculación.',
+      });
+      return;
+    }
+
+    const totpCode = cleanStr(req.body?.totpCode, 12).replace(/\D/g, '');
+    if (!/^\d{6}$/.test(totpCode)) {
+      res.status(400).json({
+        error: 'Introduce el código temporal de 6 dígitos que muestra tu app autenticadora.',
+      });
+      return;
+    }
+
+    if (!verifyTotpCode(pending.secret, totpCode)) {
+      res.status(401).json({
+        error:
+          'El código no coincide. Comprueba la hora del móvil e introduce el código actual de 6 dígitos.',
+      });
+      return;
+    }
+
+    const existing = readAdminCreds();
+    const enabledAt = new Date().toISOString();
+    atomicWriteJson(ADMIN_FILE, {
+      salt: existing?.salt || '',
+      hash: existing?.hash || '',
+      claimedAt: existing?.claimedAt || enabledAt,
+      totpSecret: pending.secret,
+      totpEnabledAt: enabledAt,
+    });
+    pendingTotpSetups.delete(token);
+
+    res.json({
+      ok: true,
+      totpConfigured: true,
+      totpEnabledAt: enabledAt,
+      envSecretValue: pending.secret,
+    });
+  });
+
+  app.post('/api/admin/2fa/disable', requireAdminAuth, (req: Request, res: Response) => {
+    if (!checkAuthRateLimit(req)) {
+      res.status(429).json({
+        error: 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.',
+      });
+      return;
+    }
+    const totpConfig = getActiveTotpConfig();
+    if (totpConfig?.envManaged) {
+      res.status(409).json({
+        error:
+          'El 2FA está fijado por la variable ADMIN_TOTP_SECRET en tu servidor (Render). Elimínala en Render para desactivarlo.',
+      });
+      return;
+    }
+    const password = cleanStr(req.body?.password, 128);
+    if (!password || !verifyPasscode(password)) {
+      res.status(401).json({
+        error: 'Código de acceso (PIN) incorrecto. No se ha desactivado el 2FA.',
+      });
+      return;
+    }
+
+    const existing = readAdminCreds();
+    if (existing) {
+      atomicWriteJson(ADMIN_FILE, {
+        salt: existing.salt,
+        hash: existing.hash,
+        claimedAt: existing.claimedAt,
+      });
+    }
+    res.json({ ok: true, totpConfigured: false });
   });
 
   app.post('/api/bookings', async (req: Request, res: Response) => {
