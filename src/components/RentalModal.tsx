@@ -217,7 +217,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
     paypalUrl: '',
     paypalAccount: PAYPAL_EMAIL,
     bankIban: SAMPLE_BANK_IBAN,
-    bankIbanIsSample: true,
+    bankIbanIsSample: false,
     bankBeneficiary: 'Harley Experiences',
   });
 

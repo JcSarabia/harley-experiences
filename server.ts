@@ -1287,13 +1287,13 @@ async function startServer(): Promise<void> {
     const safePaypalUrl = /^https?:\/\//i.test(rawPaypalUrl) ? rawPaypalUrl : '';
     const envBankIban = (process.env.BANK_IBAN || '').trim();
     res.json({
-      bizumPhone: '672 004 671',
+      bizumPhone: '653 227 491',
       whatsappPhone: '672 004 671',
       paypalUrl: safePaypalUrl,
       paypalAccount:
         (process.env.PAYPAL_ACCOUNT_LABEL || '').trim() || 'wrc41971@gmail.com',
-      bankIban: envBankIban || 'ES91 2100 0418 4502 0005 1332',
-      bankIbanIsSample: !envBankIban,
+      bankIban: envBankIban || 'ES18 1583 0001 1690 0981 9437',
+      bankIbanIsSample: false,
       bankBeneficiary:
         (process.env.BANK_BENEFICIARY || '').trim() || 'Harley Experiences',
       smtpConfigured: smtp.configured,

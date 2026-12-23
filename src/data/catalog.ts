@@ -1433,9 +1433,9 @@ export const EVENT_SHOWCASE_CATEGORIES: EventShowcaseCategory[] = [
   },
 ];
 
-export const BIZUM_PHONE_DISPLAY = '672 004 671';
+export const BIZUM_PHONE_DISPLAY = '653 227 491';
 export const PAYPAL_EMAIL = 'wrc41971@gmail.com';
-export const SAMPLE_BANK_IBAN = 'ES91 2100 0418 4502 0005 1332';
+export const SAMPLE_BANK_IBAN = 'ES18 1583 0001 1690 0981 9437';
 export const WHATSAPP_PHONE_DISPLAY = '672 004 671';
 export const WHATSAPP_PHONE_E164 = '34672004671';
 
