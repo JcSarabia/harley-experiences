@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CalendarCheck2,
+  CalendarOff,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -33,10 +34,17 @@ import {
 } from '../types';
 import { AnalyticsHeatmapPanel } from './AnalyticsHeatmapPanel';
 import { AdminTwoFactorPanel } from './AdminTwoFactorPanel';
+import { AdminBlockedDatesPanel, BlockedDateEntry } from './AdminBlockedDatesPanel';
 import { ClientsContractsPanel, NewClientContractPayload } from './ClientsContractsPanel';
 import { getCurrentAnalyticsSessionId } from '../utils/analyticsTracker';
 
-export type AdminSectionTab = 'bookings' | 'clients' | 'visits' | 'heatmap' | 'security';
+export type AdminSectionTab =
+  | 'bookings'
+  | 'clients'
+  | 'calendar'
+  | 'visits'
+  | 'heatmap'
+  | 'security';
 
 interface BookingsAdminModalProps {
   isOpen: boolean;
@@ -185,6 +193,9 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
   const [contracts, setContracts] = useState<ClientContractRecord[]>([]);
   const [loadingContracts, setLoadingContracts] = useState<boolean>(false);
   const [contractsError, setContractsError] = useState<string>('');
+  const [blockedEntries, setBlockedEntries] = useState<BlockedDateEntry[]>([]);
+  const [loadingBlockedDates, setLoadingBlockedDates] = useState<boolean>(false);
+  const [blockedDatesError, setBlockedDatesError] = useState<string>('');
   const [analyticsData, setAnalyticsData] = useState<AnalyticsSummaryPayload | null>(null);
   const [audienceFilter, setAudienceFilter] = useState<AnalyticsAudienceFilter>('clients');
   const [loadingAnalytics, setLoadingAnalytics] = useState<boolean>(false);
@@ -313,14 +324,104 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
     }
   }, []);
 
+  const fetchBlockedDates = useCallback(async (token: string) => {
+    if (!token) return;
+    setLoadingBlockedDates(true);
+    setBlockedDatesError('');
+    try {
+      const res = await fetch('/api/admin/blocked-dates', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        setAuthToken('');
+        setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+        return;
+      }
+      if (!res.ok) {
+        setBlockedDatesError('No se pudo cargar el calendario de días privados.');
+        return;
+      }
+      const payload = (await res.json()) as { entries?: BlockedDateEntry[] };
+      setBlockedEntries(Array.isArray(payload.entries) ? payload.entries : []);
+    } catch {
+      setBlockedDatesError('Error de conexión al consultar los días privados.');
+    } finally {
+      setLoadingBlockedDates(false);
+    }
+  }, []);
+
+  const handleUpdateBlockedDates = useCallback(
+    async (
+      dates: string[],
+      blocked: boolean,
+      note?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!authToken) return { ok: false, error: 'Sesión no iniciada.' };
+      try {
+        const res = await fetch('/api/admin/blocked-dates', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ dates, blocked, note }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          entries?: BlockedDateEntry[];
+          error?: string;
+        };
+        if (res.status === 401) {
+          setAuthToken('');
+          setAuthError('Tu sesión ha expirado. Vuelve a introducir tu código de 6 dígitos.');
+          return { ok: false, error: 'Sesión caducada.' };
+        }
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'No se pudieron actualizar los días.' };
+        }
+        setBlockedEntries(Array.isArray(data.entries) ? data.entries : []);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Error de conexión al guardar los cambios.' };
+      }
+    },
+    [authToken]
+  );
+
+  const handleClearPastBlockedDates = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    if (!authToken) return { ok: false, error: 'Sesión no iniciada.' };
+    try {
+      const res = await fetch('/api/admin/blocked-dates/past', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        entries?: BlockedDateEntry[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'No se pudieron limpiar los días pasados.' };
+      }
+      setBlockedEntries(Array.isArray(data.entries) ? data.entries : []);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Error de conexión al limpiar días pasados.' };
+    }
+  }, [authToken]);
+
   useEffect(() => {
     if (!isOpen) return;
     fetchAdminStatus();
     if (authToken) {
       fetchBookings(authToken);
       fetchContracts(authToken);
+      fetchBlockedDates(authToken);
     }
-  }, [isOpen, authToken, fetchAdminStatus, fetchBookings, fetchContracts]);
+  }, [isOpen, authToken, fetchAdminStatus, fetchBookings, fetchContracts, fetchBlockedDates]);
 
   useEffect(() => {
     if (!isOpen || !authToken) return;
@@ -437,6 +538,7 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
       await Promise.all([
         fetchBookings(data.token),
         fetchContracts(data.token),
+        fetchBlockedDates(data.token),
         fetchAnalytics(data.token, audienceFilter),
       ]);
     } catch {
@@ -525,6 +627,7 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
     setSessionAuthMethod('pin');
     setBookings([]);
     setContracts([]);
+    setBlockedEntries([]);
     setAnalyticsData(null);
   };
 
@@ -939,6 +1042,23 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={activeSection === 'calendar'}
+                    onClick={() => {
+                      setActiveSection('calendar');
+                      fetchBlockedDates(authToken);
+                    }}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      activeSection === 'calendar'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#57534E] hover:text-[#141413]'
+                    }`}
+                  >
+                    <CalendarOff className="w-3.5 h-3.5 text-[#A8541D]" />
+                    <span>Días Privados ({blockedEntries.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={activeSection === 'visits'}
                     onClick={() => {
                       setActiveSection('visits');
@@ -1001,6 +1121,15 @@ export const BookingsAdminModal: React.FC<BookingsAdminModalProps> = ({
                   authToken={authToken}
                   sessionAuthMethod={sessionAuthMethod}
                   onStatusChanged={fetchAdminStatus}
+                />
+              ) : activeSection === 'calendar' ? (
+                <AdminBlockedDatesPanel
+                  entries={blockedEntries}
+                  loading={loadingBlockedDates}
+                  error={blockedDatesError}
+                  onRefresh={() => fetchBlockedDates(authToken)}
+                  onUpdateDates={handleUpdateBlockedDates}
+                  onClearPast={handleClearPastBlockedDates}
                 />
               ) : activeSection === 'clients' ? (
                 <ClientsContractsPanel

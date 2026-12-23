@@ -10,6 +10,7 @@ interface DateRangeCalendarProps {
   onChangeSelectedDates: (dates: string[]) => void;
   getDayPriceEur?: (isoDate: string) => number;
   pricingLegend?: string;
+  blockedDates?: string[];
 }
 
 const WEEKDAY_SHORT_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -129,6 +130,7 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
   onChangeSelectedDates,
   getDayPriceEur,
   pricingLegend,
+  blockedDates = [],
 }) => {
   const today = useMemo(() => {
     const now = new Date();
@@ -136,6 +138,8 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
     return now;
   }, []);
   const todayIso = useMemo(() => formatIsoDate(today), [today]);
+  const blockedSet = useMemo(() => new Set(blockedDates), [blockedDates]);
+  const [rangeBlockedNotice, setRangeBlockedNotice] = useState<string>('');
 
   const sortedDates = useMemo(() => {
     const raw = [...selectedDates].sort();
@@ -162,14 +166,19 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
     iso: string;
     dayName: string;
     priceEur: number | null;
+    isBlocked: boolean;
   } | null>(null);
 
   const previewDates = useMemo(() => {
-    if (sortedDates.length !== 1 || !hoveredCell) return [];
+    if (sortedDates.length !== 1 || !hoveredCell || hoveredCell.isBlocked) return [];
     const anchor = sortedDates[0];
     if (hoveredCell.iso <= anchor) return [];
     return buildContiguousDateRange(anchor, hoveredCell.iso);
   }, [sortedDates, hoveredCell]);
+  const previewHasBlocked = useMemo(
+    () => previewDates.some((d) => blockedSet.has(d)),
+    [previewDates, blockedSet]
+  );
   const previewRangeSet = useMemo(() => new Set(previewDates), [previewDates]);
 
   const year = viewMonth.getFullYear();
@@ -198,6 +207,14 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
   }, [year, month, today]);
 
   const handleDaySelect = (iso: string) => {
+    if (blockedSet.has(iso)) {
+      setRangeBlockedNotice(
+        `El ${formatDateSpanish(iso)} no está disponible. Elige otra fecha libre.`
+      );
+      return;
+    }
+    setRangeBlockedNotice('');
+
     // Strict contiguous range selection: never allow gaps between selected days.
     if (sortedDates.length === 0) {
       onChangeSelectedDates([iso]);
@@ -209,7 +226,14 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
       if (iso === anchor) {
         onChangeSelectedDates([]);
       } else if (iso > anchor) {
-        onChangeSelectedDates(buildContiguousDateRange(anchor, iso));
+        const range = buildContiguousDateRange(anchor, iso);
+        if (range.some((d) => blockedSet.has(d))) {
+          setRangeBlockedNotice(
+            'Ese tramo incluye días no disponibles. Selecciona un tramo seguido sin días ocupados.'
+          );
+          return;
+        }
+        onChangeSelectedDates(range);
       } else {
         onChangeSelectedDates([iso]);
       }
@@ -255,12 +279,16 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#57534E] bg-[#FAF9F6] border border-black/8 rounded-lg px-3 py-1.5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded bg-[#141413] inline-block shrink-0" />
-            <strong className="text-[#141413] font-medium">En negro: días consecutivos</strong>
+            <span className="w-3 h-3 rounded bg-white border border-black/25 inline-block shrink-0" />
+            <span>Disponible</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded bg-white border border-black/25 inline-block shrink-0" />
-            <span>Sin color: disponible</span>
+            <span className="w-3 h-3 rounded bg-[#141413] inline-block shrink-0" />
+            <strong className="text-[#141413] font-medium">Seleccionado</strong>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded bg-[#FEF2F2] border border-[#DC2626]/55 inline-block shrink-0" />
+            <span className="text-[#B91C1C] font-medium">No disponible</span>
           </span>
         </div>
         {sortedDates.length > 0 && (
@@ -291,11 +319,12 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
             if (!cell) {
               return <div key={`empty-${index}`} className="h-9" />;
             }
-            const isSelected = selectedSet.has(cell.iso);
+            const isBlocked = !cell.isPast && blockedSet.has(cell.iso);
+            const isSelected = !isBlocked && selectedSet.has(cell.iso);
             const isRangeEndpoint =
               isSelected && (cell.iso === rangeStartIso || cell.iso === rangeEndIso);
             const isRangeMiddle = isSelected && !isRangeEndpoint;
-            const isInPreview = !isSelected && previewRangeSet.has(cell.iso);
+            const isInPreview = !isSelected && !isBlocked && previewRangeSet.has(cell.iso);
             const isToday = cell.iso === todayIso;
             const dayPrice = getDayPriceEur ? getDayPriceEur(cell.iso) : null;
             const dayName = WEEKDAY_SHORT_ES[parseIsoDate(cell.iso).getDay()];
@@ -304,45 +333,64 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
               <div key={cell.iso} className="relative group">
                 <button
                   type="button"
-                  disabled={cell.isPast}
+                  disabled={cell.isPast || isBlocked}
                   aria-pressed={isSelected}
+                  aria-label={
+                    isBlocked
+                      ? `${formatDateSpanish(cell.iso)} — No disponible`
+                      : `${formatDateSpanish(cell.iso)} — Disponible`
+                  }
                   onClick={() => handleDaySelect(cell.iso)}
                   onMouseEnter={() => {
                     if (!cell.isPast) {
-                      setHoveredCell({ iso: cell.iso, dayName, priceEur: dayPrice });
+                      setHoveredCell({ iso: cell.iso, dayName, priceEur: dayPrice, isBlocked });
                     }
                   }}
                   onMouseLeave={() => setHoveredCell(null)}
                   onFocus={() => {
                     if (!cell.isPast) {
-                      setHoveredCell({ iso: cell.iso, dayName, priceEur: dayPrice });
+                      setHoveredCell({ iso: cell.iso, dayName, priceEur: dayPrice, isBlocked });
                     }
                   }}
                   onBlur={() => setHoveredCell(null)}
                   className={`relative w-full h-9 rounded-lg text-xs font-mono tabular-nums border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[#A8541D] ${
                     cell.isPast
                       ? 'border-transparent text-[#C4BFB5] cursor-not-allowed'
-                      : isRangeEndpoint
-                        ? 'bg-[#141413] border-[#141413] text-[#FAF9F6] font-semibold shadow-sm'
-                        : isRangeMiddle
-                          ? 'bg-[#2C2A27] border-[#2C2A27] text-[#FAF9F6] font-medium'
-                          : isInPreview
-                            ? 'bg-[#F5E7D6] border-[#A8541D]/45 text-[#141413] font-medium'
-                            : isToday
-                              ? 'bg-white border-[#A8541D]/45 text-[#141413] font-semibold hover:bg-[#FAF9F6]'
-                              : 'bg-white border-black/10 text-[#141413] hover:border-black/35 hover:bg-[#FAF9F6]'
+                      : isBlocked
+                        ? 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]/80 line-through cursor-not-allowed'
+                        : isRangeEndpoint
+                          ? 'bg-[#141413] border-[#141413] text-[#FAF9F6] font-semibold shadow-sm'
+                          : isRangeMiddle
+                            ? 'bg-[#2C2A27] border-[#2C2A27] text-[#FAF9F6] font-medium'
+                            : isInPreview
+                              ? previewHasBlocked
+                                ? 'bg-[#FEE2E2]/60 border-[#DC2626]/35 text-[#B91C1C] font-medium'
+                                : 'bg-[#F5E7D6] border-[#A8541D]/45 text-[#141413] font-medium'
+                              : isToday
+                                ? 'bg-white border-[#A8541D]/45 text-[#141413] font-semibold hover:bg-[#FAF9F6]'
+                                : 'bg-white border-black/10 text-[#141413] hover:border-black/35 hover:bg-[#FAF9F6]'
                   }`}
                 >
                   {cell.day}
                 </button>
 
-                {!cell.isPast && dayPrice !== null && (
+                {!cell.isPast && (isBlocked || dayPrice !== null) && (
                   <div
                     role="tooltip"
-                    className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-100 absolute -top-9 left-1/2 -translate-x-1/2 z-30 px-2 py-1 rounded-md bg-[#141413] text-[#FAF9F6] text-[10px] font-mono tabular-nums whitespace-nowrap shadow-lg"
+                    className={`pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-100 absolute -top-9 left-1/2 -translate-x-1/2 z-30 px-2 py-1 rounded-md text-[10px] font-mono tabular-nums whitespace-nowrap shadow-lg ${
+                      isBlocked
+                        ? 'bg-[#B91C1C] text-white'
+                        : 'bg-[#141413] text-[#FAF9F6]'
+                    }`}
                   >
-                    {dayName} · {formatTooltipPrice(dayPrice)}
-                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-[#141413] rotate-45" />
+                    {isBlocked
+                      ? 'No disponible'
+                      : `${dayName} · Disponible · ${formatTooltipPrice(dayPrice!)}`}
+                    <span
+                      className={`absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 ${
+                        isBlocked ? 'bg-[#B91C1C]' : 'bg-[#141413]'
+                      }`}
+                    />
                   </div>
                 )}
               </div>
@@ -350,6 +398,15 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
           })}
         </div>
       </div>
+
+      {rangeBlockedNotice && (
+        <p
+          role="alert"
+          className="text-[11px] font-medium text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2"
+        >
+          {rangeBlockedNotice}
+        </p>
+      )}
 
       <div className="pt-3 border-t border-black/8 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#615D57]">
@@ -414,14 +471,20 @@ export const DateRangeCalendar: React.FC<DateRangeCalendarProps> = ({
           </p>
         )}
 
-        {(pricingLegend || (hoveredCell && hoveredCell.priceEur !== null)) && (
+        {(pricingLegend || hoveredCell) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F4EF] px-2.5 py-1.5 text-[11px] text-[#57534E]">
             <span>{pricingLegend}</span>
-            {hoveredCell && hoveredCell.priceEur !== null && (
-              <span className="font-mono tabular-nums font-semibold text-[#A8541D]">
-                {hoveredCell.dayName} {formatDateSpanish(hoveredCell.iso)}:{' '}
-                {formatTooltipPrice(hoveredCell.priceEur)}
-              </span>
+            {hoveredCell && (
+              hoveredCell.isBlocked ? (
+                <span className="font-mono tabular-nums font-semibold text-[#B91C1C]">
+                  {hoveredCell.dayName} {formatDateSpanish(hoveredCell.iso)}: No disponible
+                </span>
+              ) : hoveredCell.priceEur !== null ? (
+                <span className="font-mono tabular-nums font-semibold text-[#A8541D]">
+                  {hoveredCell.dayName} {formatDateSpanish(hoveredCell.iso)}: Disponible ·{' '}
+                  {formatTooltipPrice(hoveredCell.priceEur)}
+                </span>
+              ) : null
             )}
           </div>
         )}

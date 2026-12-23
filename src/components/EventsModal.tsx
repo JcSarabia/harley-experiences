@@ -106,6 +106,9 @@ export const EventsModal: React.FC<EventsModalProps> = ({
   const [formError, setFormError] = useState('');
   const [confirmed, setConfirmed] = useState<EventBooking | null>(null);
   const [draftId, setDraftId] = useState('');
+  const [blockedDates, setBlockedDates] = useState<string[]>([]);
+  const blockedDatesSet = useMemo(() => new Set(blockedDates), [blockedDates]);
+  const isEventDateBlocked = Boolean(eventDate && blockedDatesSet.has(eventDate));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -125,6 +128,18 @@ export const EventsModal: React.FC<EventsModalProps> = ({
     if (initialDurationId) {
       setDurationId(initialDurationId);
     }
+    fetch('/api/availability/blocked-dates')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.dates)) {
+          setBlockedDates(
+            data.dates.filter((d: unknown): d is string => typeof d === 'string')
+          );
+        }
+      })
+      .catch(() => {
+        // Keep previous state
+      });
   }, [isOpen, motorcycles, selectedBikeId, initialEventType, initialDurationId]);
 
   const selectedBike = motorcycles.find((m) => m.id === selectedBikeId) || motorcycles[0];
@@ -266,6 +281,10 @@ export const EventsModal: React.FC<EventsModalProps> = ({
     e.preventDefault();
     if (!venue.trim() || !contactName.trim() || !contactEmail.trim() || !contactPhone.trim()) {
       setFormError('Indica lugar del evento, tu nombre, email y teléfono para confirmarlo.');
+      return;
+    }
+    if (isEventDateBlocked) {
+      setFormError('La fecha seleccionada no está disponible. Elige otro día disponible.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())) {
@@ -675,14 +694,40 @@ export const EventsModal: React.FC<EventsModalProps> = ({
                 05. Fecha, lugar y contacto (rápido y sencillo)
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input
-                  type="date"
-                  aria-label="Fecha del evento"
-                  value={eventDate}
-                  min={formatIsoDate(new Date())}
-                  onChange={(e) => setEventDate(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl bg-white border border-black/12 text-sm font-mono tabular-nums text-[#141413] focus:border-[#A8541D] focus:outline-none"
-                />
+                <div className="space-y-1">
+                  <input
+                    type="date"
+                    aria-label="Fecha del evento"
+                    value={eventDate}
+                    min={formatIsoDate(new Date())}
+                    onChange={(e) => {
+                      setEventDate(e.target.value);
+                      setFormError('');
+                    }}
+                    className={`w-full h-11 px-3 rounded-xl bg-white border text-sm font-mono tabular-nums text-[#141413] focus:outline-none ${
+                      isEventDateBlocked
+                        ? 'border-[#DC2626] bg-[#FEF2F2] focus:border-[#DC2626]'
+                        : 'border-black/12 focus:border-[#A8541D]'
+                    }`}
+                  />
+                  {eventDate && (
+                    <p
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-1 ${
+                        isEventDateBlocked ? 'text-[#B91C1C]' : 'text-[#15803D]'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          isEventDateBlocked ? 'bg-[#DC2626]' : 'bg-[#15803D]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {isEventDateBlocked ? 'No disponible' : 'Disponible'}
+                      </span>
+                    </p>
+                  )}
+                </div>
                 <input
                   type="text"
                   aria-label="Lugar o finca del evento"

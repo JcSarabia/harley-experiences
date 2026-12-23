@@ -221,6 +221,9 @@ export const RentalModal: React.FC<RentalModalProps> = ({
     bankBeneficiary: 'Harley Experiences',
   });
 
+  const [blockedDates, setBlockedDates] = useState<string[]>([]);
+  const blockedDatesSet = useMemo(() => new Set(blockedDates), [blockedDates]);
+
   useEffect(() => {
     if (!isOpen) return;
     fetch('/api/payment-config')
@@ -242,6 +245,22 @@ export const RentalModal: React.FC<RentalModalProps> = ({
       })
       .catch(() => {
         // Keep defaults
+      });
+
+    fetch('/api/availability/blocked-dates')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const incoming = Array.isArray(data?.dates)
+          ? data.dates.filter((d: unknown): d is string => typeof d === 'string')
+          : [];
+        setBlockedDates(incoming);
+        if (incoming.length > 0) {
+          const blockedSet = new Set(incoming);
+          setSelectedDates((prev) => prev.filter((iso) => !blockedSet.has(iso)));
+        }
+      })
+      .catch(() => {
+        // Keep previous state on network error
       });
   }, [isOpen]);
 
@@ -815,6 +834,12 @@ export const RentalModal: React.FC<RentalModalProps> = ({
       );
       return;
     }
+    if (sortedSelectedDates.some((iso) => blockedDatesSet.has(iso))) {
+      setFormError(
+        'Alguno de los días seleccionados no está disponible. Elige otras fechas disponibles en el calendario.'
+      );
+      return;
+    }
     if (!pickupTime || !returnTime) {
       setFormError(
         'En el apartado 02 debes seleccionar hora de recogida y hora de entrega para poder continuar.'
@@ -1299,6 +1324,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                     if (firstHotel) setSelectedHotelId(firstHotel.id);
                   }}
                   selectedDates={selectedDates}
+                  blockedDates={blockedDates}
                   onChangeSelectedDates={(dates) => {
                     setSelectedDates(dates);
                     const sorted = [...dates].sort();
@@ -1524,6 +1550,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                     </div>
                     <DateRangeCalendar
                       selectedDates={selectedDates}
+                      blockedDates={blockedDates}
                       getDayPriceEur={(iso) =>
                         getMotorcycleDayPriceEur(selectedBike, iso, isEscapadaMode)
                       }

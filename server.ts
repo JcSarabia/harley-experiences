@@ -148,6 +148,12 @@ interface StoredClientContract {
   hasPdf: boolean;
 }
 
+interface BlockedDateEntry {
+  date: string; // YYYY-MM-DD
+  note?: string;
+  updatedAt: string;
+}
+
 const PORT = Number(process.env.PORT || 3000);
 const SECURE_STORE_DIR = path.resolve(process.cwd(), '.reservas-seguras');
 const BOOKINGS_FILE = path.resolve(SECURE_STORE_DIR, 'bookings.json');
@@ -155,6 +161,7 @@ const REVIEWS_FILE = path.resolve(SECURE_STORE_DIR, 'reviews.json');
 const ANALYTICS_FILE = path.resolve(SECURE_STORE_DIR, 'analytics.json');
 const ADMIN_FILE = path.resolve(SECURE_STORE_DIR, 'admin.json');
 const CONTRACTS_FILE = path.resolve(SECURE_STORE_DIR, 'contracts.json');
+const BLOCKED_DATES_FILE = path.resolve(SECURE_STORE_DIR, 'blocked-dates.json');
 const CONTRACTS_DIR = path.resolve(SECURE_STORE_DIR, 'contracts');
 const SEED_CONTRACTS_DIR = path.resolve(process.cwd(), 'private-contracts');
 const SESSION_SECRET =
@@ -270,6 +277,9 @@ const ensureSecureStore = (): void => {
       }
     );
   }
+  if (!fs.existsSync(BLOCKED_DATES_FILE)) {
+    fs.writeFileSync(BLOCKED_DATES_FILE, '[]', { encoding: 'utf8', mode: 0o600 });
+  }
   if (!fs.existsSync(CONTRACTS_DIR)) {
     fs.mkdirSync(CONTRACTS_DIR, { recursive: true, mode: 0o700 });
   }
@@ -368,6 +378,58 @@ const readContracts = (): StoredClientContract[] => {
     const raw = fs.readFileSync(CONTRACTS_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as StoredClientContract[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const isValidIsoDate = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !ISO_DATE_RE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  if (y < 2024 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  return (
+    parsed.getUTCFullYear() === y &&
+    parsed.getUTCMonth() === m - 1 &&
+    parsed.getUTCDate() === d
+  );
+};
+
+const getTodayIsoUtc = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const readBlockedDates = (): BlockedDateEntry[] => {
+  ensureSecureStore();
+  try {
+    const raw = fs.readFileSync(BLOCKED_DATES_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const list: BlockedDateEntry[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const date = (item as { date?: unknown }).date;
+      if (!isValidIsoDate(date) || seen.has(date)) continue;
+      seen.add(date);
+      const rawNote = (item as { note?: unknown }).note;
+      const rawUpdatedAt = (item as { updatedAt?: unknown }).updatedAt;
+      list.push({
+        date,
+        note: typeof rawNote === 'string' && rawNote.trim() ? rawNote.trim().slice(0, 120) : undefined,
+        updatedAt:
+          typeof rawUpdatedAt === 'string' && rawUpdatedAt.trim()
+            ? rawUpdatedAt
+            : new Date().toISOString(),
+      });
+    }
+    return list.sort((a, b) => a.date.localeCompare(b.date));
   } catch {
     return [];
   }
@@ -1594,6 +1656,69 @@ async function startServer(): Promise<void> {
     }
     clearTrustedDeviceCookie(res);
     res.json({ ok: true, totpConfigured: false });
+  });
+
+  // Public availability endpoint: ONLY returns ISO date strings (never private admin notes)
+  app.get('/api/availability/blocked-dates', (_req: Request, res: Response) => {
+    const todayIso = getTodayIsoUtc();
+    const dates = readBlockedDates()
+      .map((entry) => entry.date)
+      .filter((d) => d >= todayIso);
+    res.json({ dates });
+  });
+
+  // Admin endpoints for managing private-use / unavailable dates
+  app.get('/api/admin/blocked-dates', requireAdminAuth, (_req: Request, res: Response) => {
+    const entries = readBlockedDates();
+    res.json({ entries, dates: entries.map((e) => e.date) });
+  });
+
+  app.post('/api/admin/blocked-dates', requireAdminAuth, (req: Request, res: Response) => {
+    const body = req.body as { dates?: unknown; blocked?: unknown; note?: unknown } | undefined;
+    if (!body || !Array.isArray(body.dates) || body.dates.length === 0) {
+      res.status(400).json({ error: 'Indica al menos una fecha válida.' });
+      return;
+    }
+    if (body.dates.length > 366) {
+      res.status(400).json({ error: 'No puedes actualizar más de 366 días en una sola operación.' });
+      return;
+    }
+    const validDates = Array.from(
+      new Set(body.dates.filter((d): d is string => isValidIsoDate(d)))
+    );
+    if (validDates.length === 0) {
+      res.status(400).json({ error: 'Formato de fecha no válido (usa AAAA-MM-DD).' });
+      return;
+    }
+
+    const shouldBlock = Boolean(body.blocked);
+    const cleanedNote = cleanStr(body.note, 120);
+    const nowIso = new Date().toISOString();
+    const current = readBlockedDates();
+    const byDate = new Map<string, BlockedDateEntry>(current.map((e) => [e.date, e]));
+
+    for (const iso of validDates) {
+      if (shouldBlock) {
+        byDate.set(iso, {
+          date: iso,
+          note: cleanedNote || undefined,
+          updatedAt: nowIso,
+        });
+      } else {
+        byDate.delete(iso);
+      }
+    }
+
+    const nextEntries = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+    atomicWriteJson(BLOCKED_DATES_FILE, nextEntries);
+    res.json({ ok: true, entries: nextEntries, dates: nextEntries.map((e) => e.date) });
+  });
+
+  app.delete('/api/admin/blocked-dates/past', requireAdminAuth, (_req: Request, res: Response) => {
+    const todayIso = getTodayIsoUtc();
+    const nextEntries = readBlockedDates().filter((e) => e.date >= todayIso);
+    atomicWriteJson(BLOCKED_DATES_FILE, nextEntries);
+    res.json({ ok: true, entries: nextEntries, dates: nextEntries.map((e) => e.date) });
   });
 
   app.post('/api/bookings', async (req: Request, res: Response) => {

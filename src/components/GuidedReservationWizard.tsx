@@ -64,6 +64,7 @@ interface GuidedReservationWizardProps {
   selectedBike: Motorcycle;
   onSelectBike: (bike: Motorcycle) => void;
   selectedDates: string[];
+  blockedDates?: string[];
   onChangeSelectedDates: (dates: string[]) => void;
   pickupTime: string;
   returnTime: string;
@@ -205,6 +206,7 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
   selectedBike,
   onSelectBike,
   selectedDates,
+  blockedDates = [],
   onChangeSelectedDates,
   pickupTime,
   returnTime,
@@ -375,6 +377,13 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
     [resolvedStartIso, durationNum]
   );
 
+  const blockedDatesSet = useMemo(() => new Set(blockedDates), [blockedDates]);
+
+  const previewBlockedDates = useMemo(
+    () => previewDateRange.filter((iso) => blockedDatesSet.has(iso)),
+    [previewDateRange, blockedDatesSet]
+  );
+
   const previewStartFormatted = useMemo(() => {
     const d = parseIsoDate(resolvedStartIso);
     return `${WEEKDAYS_FULL_ES[d.getDay()]} ${d.getDate()} de ${MONTHS_FULL_ES[d.getMonth()]} de ${d.getFullYear()}`;
@@ -415,6 +424,12 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
     if (isStartDateInPast) {
       setStepNotice(
         'La fecha de la ruleta es anterior a hoy. Gira hacia delante o pulsa «Empezar desde hoy».'
+      );
+      return;
+    }
+    if (previewBlockedDates.length > 0) {
+      setStepNotice(
+        'Las fechas seleccionadas incluyen días no disponibles. Elige un tramo disponible en la ruleta.'
       );
       return;
     }
@@ -789,12 +804,33 @@ export const GuidedReservationWizard: React.FC<GuidedReservationWizardProps> = (
                 </span>
               </div>
             </div>
-            {calculateRentalDepositEur(durationNum) > 0 && (
-              <p className="text-[11px] font-medium text-[#A8541D] border-t border-[#A8541D]/20 pt-1">
-                Más de {MAX_DAYS_WITHOUT_DEPOSIT} días ({durationNum} días): requiere fianza
-                reembolsable obligatoria de +{LONG_RENTAL_DEPOSIT_EUR} €.
-              </p>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-1.5">
+              {!isStartDateInPast && previewBlockedDates.length === 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#15803D]">
+                  <span className="w-2 h-2 rounded-full bg-[#15803D]" aria-hidden="true" />
+                  <span>Disponible</span>
+                </span>
+              ) : previewBlockedDates.length > 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#B91C1C]">
+                  <span className="w-2 h-2 rounded-full bg-[#DC2626]" aria-hidden="true" />
+                  <span>
+                    No disponible ({previewBlockedDates.length}{' '}
+                    {previewBlockedDates.length === 1 ? 'día ocupado' : 'días ocupados'})
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#B91C1C]">
+                  <span className="w-2 h-2 rounded-full bg-[#DC2626]" aria-hidden="true" />
+                  <span>No disponible (fecha pasada)</span>
+                </span>
+              )}
+              {calculateRentalDepositEur(durationNum) > 0 && (
+                <p className="text-[11px] font-medium text-[#A8541D]">
+                  Más de {MAX_DAYS_WITHOUT_DEPOSIT} días ({durationNum} días): requiere fianza
+                  reembolsable obligatoria de +{LONG_RENTAL_DEPOSIT_EUR} €.
+                </p>
+              )}
+            </div>
           </div>
 
           {(isStartDateInPast || stepNotice) && (
